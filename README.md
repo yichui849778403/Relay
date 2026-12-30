@@ -1,0 +1,146 @@
+<div align="center">
+
+# Relay
+
+**极简、高性能、纯内存零残留的轻量级 HTTP/HTTPS 抓包、重放、Fuzz 与 AI MCP 协同工作台**
+
+![Rust](https://img.shields.io/badge/Core-Rust-000000?style=flat-square&logo=rust)
+![Tauri](https://img.shields.io/badge/Desktop-Tauri_v2-24C8DB?style=flat-square&logo=tauri&logoColor=white)
+![React](https://img.shields.io/badge/UI-React_19_+_Tailwind_v4-3B82F6?style=flat-square&logo=react&logoColor=white)
+![MCP](https://img.shields.io/badge/AI-Built--in_MCP-7C3AED?style=flat-square)
+![License](https://img.shields.io/badge/License-MIT-10B981?style=flat-square)
+
+</div>
+
+---
+
+## 为什么做 Relay？
+
+在 AI 辅助渗透普及的当下，很多日常工作变成了「**人工快速过登录 / 复核漏洞 + 与 AI 协同分析**」。传统工具往往面临两个极端：要么是英文界面与社区版限速，要么体积庞大、启动缓慢、满屏用不到的插件与参数。
+
+**Relay** 追求克制与顺手：
+- **极致轻快**：Rust 异步网络内核 + Tauri v2 原生桌面壳，编译产物仅约 **7.7 MB**，启动内存约 **30 MB**，双击秒开，无 JVM / Electron 负担。
+- **全中文现代界面**：类 Codex / Antigravity 极简视觉风格，支持浅色 / 深色 / 跟随系统切换。
+- **纯内存零垃圾**：抓包历史仅存于内存环形队列，退出即自动清空，不在磁盘残留庞大历史数据库（仅保存轻量 `config.json` 与 Root CA）。
+- **无人工限速**：基于 Tokio 异步并发池，Fuzz 发包速率完全由你设定的并发数与网络条件决定。
+
+---
+
+## 界面预览
+
+### 抓包、三层过滤与正文全文检索
+![Relay Proxy View](docs/screenshot-proxy.png)
+
+### 重放与高并发 Fuzz 二合一工作台
+![Relay Workbench View](docs/screenshot-workbench.png)
+
+### 代理、转发链与内置 MCP 设置
+![Relay Settings View](docs/screenshot-settings.png)
+
+---
+
+## 核心特性
+
+### 1. 免配置一键抓包 & 灵活代理链
+- **一键免配置启动 Chrome**：点击顶栏「免配置 Chrome」，自动启动代理并拉起独立隔离目录的 Chrome（自动忽略证书错误、禁用地址栏逐字联想与后台遥测杂音），完全不污染日常浏览器；支持一键切换是否保留临时登录态，关闭软件自动清理临时目录。
+- **上下游转发代理**：支持配置 `http://` 与 `socks5://` 转发代理（含账号密码认证与一键连通性延迟检测），方便串联科学上网代理、内网隧道或被动扫描器。
+- **支持小程序与手机抓包**：设置页支持一键导出 `relay-ca.crt` 根证书，将监听主机改为 `0.0.0.0` 即可承接局域网安卓设备或本机微信小程序流量。
+
+### 2. 清晰的三层流量漏斗
+```text
+客户端流量
+  ├─▶ ① 采集过滤器（决定抓不抓）── 静态资源、Chrome 杂音直接透传，不记入内存、不触发拦截
+  ├─▶ ② 劫持引擎（决定停不停）  ── 自动放行 / 条件劫持（精准断点或触发器模式）/ 手动劫持
+  └─▶ ③ 展示筛选器（决定看不看）── 临时只展示/屏蔽（Host/路径/后缀/状态码范围），不删原数据
+```
+- **历史流量体验**：默认最新流量置顶，支持点击表头自由排序；历史行右键可一键「发送到重放/Fuzz」「复制 cURL」「只看/隐藏此 Host」「以后不再抓此 Host」。
+- **响应正文全文搜索**：搜索框开启「搜正文」，毫秒级检索内存中所有请求的 Request 与解压/转码（支持 gzip/deflate/br 及 UTF-8/GBK）后的 Response 正文，并直接预览命中片段。
+
+### 3. 重放 & Fuzz 二合一工作台
+- **零冗余参数**：任意历史包、响应区或劫持包均可一键发送到工作台（多标签页）。
+- **单次重放（Repeater）**：无 `§` 标记时直接按 `Ctrl+Enter` 发送，自动修复 `Content-Length`；响应区支持原文 / JSON 美化 / HEX / HTML 预览；选中报文内任意字符即时弹出 **URL / Base64 / Unicode / JWT** 快捷解码条。
+- **高并发 Fuzz（Intruder 精简版）**：选中参数点「插入标记」包裹 `§payload§` 即自动切入 Fuzz 模式（支持一键清除全部或单个标记）；内置手动列表、数字序列（支持步长与补零）、本地字典文件，多标记支持交叉乘积（Cluster Bomb）与同步配对（Pitchfork），结果表按状态码/长度/耗时点击排序，任意行可一键开新标签重放。
+
+### 4. 内置轻量 MCP 服务（AI 协同联动）
+无需安装 Python / Node 或额外进程，设置页一键开启，**仅监听本机 `127.0.0.1`**，关闭时零占用。同时兼容 **Streamable HTTP（`/mcp`）** 与 **SSE（`/sse`）**，提供 6 个精准工具：
+
+| 工具名 | 说明 |
+| :--- | :--- |
+| `relay_status` | 获取代理运行状态、总抓包数、Host 分布统计及 AI 发包权限策略 |
+| `relay_list_traffic` | 按 Host / 路径 / 方法 / 状态码 / 来源筛选最新流量摘要 |
+| `relay_search_traffic` | 全文检索内存中所有请求体与解码后的响应正文，返回命中上下文片段 |
+| `relay_get_packet` | 获取指定流量 ID 的完整请求与响应报文（支持截断上限保护上下文） |
+| `relay_push_to_workbench` | **AI → 人协同**：将 AI 构造好的待测请求推成桌面工作台新标签页，供人工审阅发送 |
+| `relay_send_request` | AI 发起单次重放（支持复用指定抓包 ID 的全部 Cookie/Header），并自动记入历史流量标为 **`AI`** 便于全程审计 |
+
+> **安全边界**：默认处于只读协作模式，只有手动开启「允许 AI 主动发包」后，`relay_send_request` 才允许实际发包。
+
+---
+
+## 快速接入 AI 客户端（MCP）
+
+1. 打开 Relay → 左侧「设置」→ 开启 **内置 MCP 服务**（默认端口 `18083`）。
+2. 如需允许 AI 直接发包复测，按需开启「允许 AI 主动发包」。
+3. 点击「复制 HTTP 配置」或「复制 SSE 配置」，粘贴至 Antigravity / Cursor / Codex / Claude Code 等 MCP 客户端配置中：
+
+```json
+{
+  "mcpServers": {
+    "relay": {
+      "url": "http://127.0.0.1:18083/mcp"
+    }
+  }
+}
+```
+
+---
+
+## 常用快捷键
+
+| 场景 | 快捷键 | 功能 |
+| :--- | :--- | :--- |
+| 劫持队列 | `Ctrl + →` | 放行当前请求 / 响应 |
+| 劫持队列 | `Ctrl + ↑` | 放行请求并拦截其响应（修改返回包） |
+| 劫持队列 | `Ctrl + ↓` | 丢弃当前数据包 |
+| 重放 / Fuzz | `Ctrl + Enter` | 发送单次重放 / 开始并发 Fuzz |
+| 历史流量 | 双击任意行 / 右键 | 一键发送到工作台 / 快捷过滤与复制 cURL |
+
+---
+
+## 给小程序 / 安卓手机抓包
+
+- **PC 微信小程序**：在「设置」导出 `relay-ca.crt` 并导入系统受信任根证书 → 点击顶栏「启动监听」(`127.0.0.1:8083`) → 系统代理或 Proxifier 指向 `127.0.0.1:8083`。
+- **安卓手机 / 模拟器**：在「设置」将监听主机改为 `0.0.0.0` 并保存 → 导出 `relay-ca.crt` 装入手机证书 → 点击顶栏「启动监听」→ 手机 Wi-Fi 代理指向 `<电脑局域网IP>:8083`。
+
+---
+
+## 从源码构建（Windows）
+
+### 环境要求
+- [Node.js](https://nodejs.org/) >= 20 & [pnpm](https://pnpm.io/)
+- [Rust (rustup)](https://rustup.rs/)（支持 `x86_64-pc-windows-msvc` 或 `x86_64-pc-windows-gnu`，后者无需安装 Visual Studio）
+- Windows 10 / 11（系统已自带 WebView2 Runtime）
+
+### 开发与打包命令
+```powershell
+# 1. 安装前端依赖
+pnpm install
+
+# 2. 开发模式运行（热重载）
+.\scripts\run-dev.ps1
+
+# 3. 构建独立 Release 可执行文件（输出至 release\Relay.exe）
+.\scripts\build-release.ps1
+```
+
+> 打包完成后，将 `release\Relay.exe` 与同目录 `release\WebView2Loader.dll` 放在一起即可直接绿色运行，无需安装器。
+
+---
+
+## 免责声明
+
+本项目仅用于**已获明确授权的安全测试、网络协议调试、研发联调与教学研究**。请严格遵守当地法律法规与安全测试授权范围，切勿用于任何未授权目标。使用者因违规使用产生的一切后果由使用者自行承担。
+
+## License
+
+[MIT](LICENSE)

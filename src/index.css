@@ -1,0 +1,181 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #f8f9fa;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f3f4f6;
+  --bg-hover: #eceef2;
+  --bg-active: #e5e9f2;
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --border-strong: rgba(15, 23, 42, 0.14);
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #94a3b8;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --accent-fg: #ffffff;
+  --code-bg: #fbfcfd;
+  --code-gutter: #f4f6f8;
+  --code-method: #2563eb;
+  --code-header: #0f766e;
+  --code-url: #0369a1;
+  --code-fuzz-bg: rgba(245, 158, 11, 0.22);
+  --code-fuzz-fg: #b45309;
+  color-scheme: light;
+}
+
+.dark {
+  --bg-canvas: #0b0c0f;
+  --bg-surface: #12141a;
+  --bg-subtle: #181b22;
+  --bg-hover: #1f232c;
+  --bg-active: #252b37;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.15);
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --accent: #3b82f6;
+  --accent-hover: #60a5fa;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --accent-fg: #ffffff;
+  --code-bg: #0f1116;
+  --code-gutter: #12141a;
+  --code-method: #60a5fa;
+  --code-header: #2dd4bf;
+  --code-url: #38bdf8;
+  --code-fuzz-bg: rgba(245, 158, 11, 0.22);
+  --code-fuzz-fg: #fbbf24;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  line-height: 1;
+}
+
+.font-mono-code {
+  font-family: "Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, monospace;
+}
+
+/* Ultra-clean scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+/* CodeMirror HTTP syntax tokens */
+.cm-editor {
+  height: 100%;
+  background: var(--code-bg);
+  color: var(--text-primary);
+  font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  font-size: 12.5px;
+  outline: none !important;
+}
+
+.cm-editor.cm-focused {
+  outline: none !important;
+}
+
+.cm-scroller {
+  overflow: auto;
+  line-height: 1.55;
+}
+
+.cm-gutters {
+  background: var(--code-gutter) !important;
+  border-right: 1px solid var(--border-subtle) !important;
+  color: var(--text-muted) !important;
+  user-select: none;
+}
+
+.cm-activeLine {
+  background: rgba(148, 163, 184, 0.06) !important;
+}
+
+.cm-activeLineGutter {
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+}
+
+.cm-cursor {
+  border-left-color: var(--accent) !important;
+}
+
+.cm-selectionBackground {
+  background: var(--accent-soft) !important;
+}
+
+.http-tok-method {
+  color: var(--code-method);
+  font-weight: 600;
+}
+
+.http-tok-header {
+  color: var(--code-header);
+  font-weight: 500;
+}
+
+.http-tok-url {
+  color: var(--code-url);
+}
+
+.http-tok-version {
+  color: var(--text-muted);
+}
+
+.http-tok-status-ok {
+  color: #10b981;
+  font-weight: 600;
+}
+
+.http-tok-status-redir {
+  color: #f59e0b;
+  font-weight: 600;
+}
+
+.http-tok-status-err {
+  color: #ef4444;
+  font-weight: 600;
+}
+
+.http-tok-fuzz {
+  background: var(--code-fuzz-bg);
+  color: var(--code-fuzz-fg);
+  border-radius: 3px;
+  padding: 0 2px;
+  font-weight: 600;
+}

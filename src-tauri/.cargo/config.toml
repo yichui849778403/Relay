@@ -1,0 +1,5 @@
+# Optional: uncomment below if you are in China and want faster crates.io downloads:
+# [source.crates-io]
+# replace-with = "rsproxy-sparse"
+# [source.rsproxy-sparse]
+# registry = "sparse+https://rsproxy.cn/index/"
