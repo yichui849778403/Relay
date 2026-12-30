@@ -9,6 +9,7 @@
 ![React](https://img.shields.io/badge/UI-React_19_+_Tailwind_v4-3B82F6?style=flat-square&logo=react&logoColor=white)
 ![MCP](https://img.shields.io/badge/AI-Built--in_MCP-7C3AED?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-10B981?style=flat-square)
+[![Release](https://img.shields.io/github/v/release/yichui849778403/Relay?style=flat-square&label=Release&color=2563EB)](https://github.com/yichui849778403/Relay/releases/latest)
 
 </div>
 
@@ -111,6 +112,12 @@
 
 - **PC 微信小程序**：在「设置」导出 `relay-ca.crt` 并导入系统受信任根证书 → 点击顶栏「启动监听」(`127.0.0.1:8083`) → 系统代理或 Proxifier 指向 `127.0.0.1:8083`。
 - **安卓手机 / 模拟器**：在「设置」将监听主机改为 `0.0.0.0` 并保存 → 导出 `relay-ca.crt` 装入手机证书 → 点击顶栏「启动监听」→ 手机 Wi-Fi 代理指向 `<电脑局域网IP>:8083`。
+
+---
+
+## 下载使用（Windows）
+
+前往 [GitHub Releases](https://github.com/yichui849778403/Relay/releases/latest) 下载最新的 `Relay-v*-win-x64.zip` 绿色便携包，解压后双击 `Relay.exe` 即可直接运行（Windows 10 / 11 开箱即用，无需安装）。
 
 ---
 
