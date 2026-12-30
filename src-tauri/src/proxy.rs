@@ -222,7 +222,18 @@ impl ProxyRuntime {
                 }
             }
 
-            if let Some(snippet) = find_snippet(&rec.summary.url, &needle) {
+            if let Some(snippet) = rec
+                .summary
+                .purpose
+                .as_deref()
+                .and_then(|p| find_snippet(p, &needle))
+            {
+                hits.push(TrafficSearchHit {
+                    id: rec.summary.id,
+                    matched_in: "purpose".to_string(),
+                    snippet,
+                });
+            } else if let Some(snippet) = find_snippet(&rec.summary.url, &needle) {
                 hits.push(TrafficSearchHit {
                     id: rec.summary.id,
                     matched_in: "url".to_string(),
@@ -691,6 +702,7 @@ async fn process_mitm_http_request(
                 duration_ms,
                 intercepted,
                 source: "proxy".to_string(),
+                purpose: None,
                 error: Some(err_msg.clone()),
             };
             runtime.push_record(StoredHttpRecord {
@@ -778,6 +790,7 @@ async fn process_mitm_http_request(
         duration_ms,
         intercepted,
         source: "proxy".to_string(),
+        purpose: None,
         error: None,
     };
 

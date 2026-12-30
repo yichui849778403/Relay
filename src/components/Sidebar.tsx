@@ -38,12 +38,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
     icon: React.ReactNode;
     badge?: number;
     dotColor?: string;
+    bottomDotColor?: string;
   }[] = [
     {
       id: "proxy",
-      label: "抓包",
+      label: proxyRunning ? "抓包（代理监听中）" : "抓包",
       icon: <Activity className="w-[18px] h-[18px]" />,
       badge: pendingIntercepts > 0 ? pendingIntercepts : undefined,
+      bottomDotColor: proxyRunning ? "bg-emerald-500" : undefined,
     },
     {
       id: "workbench",
@@ -55,7 +57,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: "settings",
       label: mcpRunning ? `设置（MCP 运行中 :${mcpPort}）` : "设置",
       icon: <Settings className="w-[18px] h-[18px]" />,
-      dotColor: mcpRunning ? "bg-violet-500" : undefined,
+      bottomDotColor: mcpRunning ? "bg-violet-500" : undefined,
     },
   ];
 
@@ -83,40 +85,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         borderColor: "var(--border-subtle)",
       }}
     >
-      {/* Minimalist Relay Brand Mark */}
-      <div
-        className="relative w-9 h-9 rounded-xl flex items-center justify-center mb-5 border"
-        style={{
-          backgroundColor: "var(--bg-subtle)",
-          borderColor: "var(--border-subtle)",
-        }}
-        title="Relay — 轻量级抓包与重放工作台"
-      >
-        <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none">
-          <path
-            d="M4 8.5h13.5m0 0-3.2-3.2m3.2 3.2-3.2 3.2"
-            stroke="currentColor"
-            strokeWidth="1.9"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M20 15.5H6.5m0 0 3.2-3.2m-3.2 3.2 3.2 3.2"
-            stroke="var(--accent)"
-            strokeWidth="1.9"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-        <span
-          className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 ${
-            proxyRunning ? "bg-emerald-500" : "bg-slate-400 dark:bg-slate-600"
-          }`}
-          style={{ borderColor: "var(--bg-surface)" }}
-          title={proxyRunning ? "代理监听中" : "代理未启动"}
-        />
-      </div>
-
       {/* Primary Nav */}
       <nav className="flex-1 flex flex-col gap-1.5 w-full px-2">
         {navItems.map((item) => {
@@ -140,7 +108,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
               {item.badge === undefined && item.dotColor && (
                 <span
-                  className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ${item.dotColor}`}
+                  className={`absolute top-1 right-1 w-2 h-2 rounded-full ${item.dotColor}`}
+                />
+              )}
+              {item.bottomDotColor && (
+                <span
+                  className={`absolute bottom-1 right-1 w-2 h-2 rounded-full ${item.bottomDotColor}`}
                 />
               )}
             </button>

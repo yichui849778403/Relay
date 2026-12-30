@@ -201,7 +201,7 @@ async fn handle_mcp_http(
     if method == Method::GET && path == "/health" {
         return Ok(json_response(
             StatusCode::OK,
-            &json!({ "ok": true, "server": "relay-mcp", "version": "0.1.0" }),
+            &json!({ "ok": true, "server": "relay-mcp", "version": env!("CARGO_PKG_VERSION") }),
             None,
         ));
     }
@@ -398,9 +398,9 @@ async fn dispatch_jsonrpc(req: &Value, proxy: &Arc<ProxyRuntime>) -> Option<Valu
                     },
                     "serverInfo": {
                         "name": "relay-mcp",
-                        "version": "0.1.0"
+                        "version": env!("CARGO_PKG_VERSION")
                     },
-                    "instructions": "Relay HTTP/HTTPS debugging proxy MCP server. Use relay_status and relay_list_traffic/relay_search_traffic to inspect live in-memory captured traffic, relay_get_packet to inspect full headers/bodies, relay_push_to_workbench to hand off a request to the human operator, and relay_send_request (when enabled in settings) to send replay requests recorded visibly in Relay history."
+                    "instructions": "Relay HTTP/HTTPS debugging proxy MCP server. Use relay_status and relay_list_traffic/relay_search_traffic to inspect live in-memory captured traffic, relay_get_packet to inspect full headers/bodies, relay_push_to_workbench to hand off a request to the human operator, and relay_send_request (when enabled in settings) to send replay requests recorded visibly in Relay history. Always provide a concise purpose when calling relay_send_request so the operator can audit why each request was sent."
                 }
             }))
         }
@@ -507,16 +507,17 @@ fn tool_definitions() -> Value {
                     "host": { "type": "string", "description": "目标主机（提供 baseRecordId 时自动继承）" },
                     "port": { "type": "integer", "description": "目标端口（默认 HTTPS 443 / HTTP 80）" },
                     "useHttps": { "type": "boolean", "description": "是否使用 HTTPS" },
-                    "note": { "type": "string", "description": "可选：向操作者展示的简短说明" }
+                    "note": { "type": "string", "description": "建议填写：简短说明推送此包的目的或验证思路，会持续展示在该工作台标签页顶部供操作者审阅" }
                 }
             }
         },
         {
             "name": "relay_send_request",
-            "description": "通过 Relay 引擎直接发起一次 HTTP/HTTPS 重放请求，并将完整请求与响应自动记录到 Relay 历史流量中（标为 AI 来源，供用户实时审阅）。需在 Relay 设置中开启「允许 AI 主动发包」。",
+            "description": "通过 Relay 引擎直接发起一次 HTTP/HTTPS 重放请求，并将完整请求与响应自动记录到 Relay 历史流量中（标为 AI 来源并展示发包目的，供用户实时溯源审阅）。需在 Relay 设置中开启「允许 AI 主动发包」。",
             "inputSchema": {
                 "type": "object",
                 "properties": {
+                    "purpose": { "type": "string", "description": "必填：用一句简短中文说明本次发包的目的（如「复测越权-替换用户ID」「验证未授权访问」），会直接显示在桌面端历史流量列表中供操作者溯源" },
                     "rawHttp": { "type": "string", "description": "完整原始 HTTP 请求（若提供 baseRecordId 可省略）" },
                     "baseRecordId": { "type": "integer", "description": "可选：基于某条已抓包的 ID 自动复用其全部 Header/Cookie 和目标地址" },
                     "replacePath": { "type": "string", "description": "配合 baseRecordId：替换请求路径" },
@@ -529,7 +530,8 @@ fn tool_definitions() -> Value {
                     "followRedirects": { "type": "boolean", "description": "是否跟随 301/302 重定向，默认 false" },
                     "timeoutMs": { "type": "integer", "description": "超时毫秒数，默认 15000" },
                     "maxBodyChars": { "type": "integer", "description": "返回给 AI 的响应最大字符数，默认 12000" }
-                }
+                },
+                "required": ["purpose"]
             }
         }
     ])
@@ -541,6 +543,19 @@ fn truncate_str(s: &str, max_chars: usize) -> String {
     }
     let truncated: String = s.chars().take(max_chars).collect();
     format!("{}\n... [已截断，总长度 {} 字符]", truncated, s.chars().count())
+}
+
+fn clean_purpose_text(s: &str) -> String {
+    let normalized = s
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if normalized.chars().count() <= 200 {
+        normalized
+    } else {
+        let head: String = normalized.chars().take(199).collect();
+        format!("{}…", head)
+    }
 }
 
 fn build_request_from_args(
@@ -770,6 +785,7 @@ async fn execute_tool(
                         "status": rec.summary.status,
                         "resSize": rec.summary.res_size,
                         "source": rec.summary.source,
+                        "purpose": rec.summary.purpose,
                         "matchedIn": h.matched_in,
                         "snippet": h.snippet
                     }))
@@ -815,7 +831,12 @@ async fn execute_tool(
                     .filter(|s| !s.trim().is_empty())
                     .map(String::from)
                     .unwrap_or(default_title);
-                let note = args.get("note").and_then(Value::as_str).map(String::from);
+                let note = args
+                    .get("note")
+                    .or_else(|| args.get("purpose"))
+                    .and_then(Value::as_str)
+                    .map(clean_purpose_text)
+                    .filter(|s| !s.is_empty());
 
                 let payload = WorkbenchPushPayload {
                     title: title.clone(),
@@ -846,6 +867,19 @@ async fn execute_tool(
             if !allow_send {
                 return (
                     "Relay 当前处于「只读协作模式」，未开启「允许 AI 主动发包」。请先在 Relay 设置页开启该开关，或改用 relay_push_to_workbench 将请求推送给操作者手动发送。".to_string(),
+                    true,
+                );
+            }
+
+            let purpose = args
+                .get("purpose")
+                .or_else(|| args.get("note"))
+                .and_then(Value::as_str)
+                .map(clean_purpose_text)
+                .unwrap_or_default();
+            if purpose.is_empty() {
+                return (
+                    "缺少必填参数 purpose：请用一句简短的话说明本次发包的目的（如「复测越权-替换用户ID」「验证未授权访问」），方便操作者在历史流量中溯源。".to_string(),
                     true,
                 );
             }
@@ -931,6 +965,7 @@ async fn execute_tool(
                 duration_ms: resp.duration_ms,
                 intercepted: false,
                 source: "mcp".to_string(),
+                purpose: Some(purpose.clone()),
                 error: resp.error.clone(),
             };
 
@@ -946,6 +981,7 @@ async fn execute_tool(
             if let Some(err) = resp.error {
                 let out = json!({
                     "recordId": flow_id,
+                    "purpose": purpose,
                     "url": url,
                     "error": err
                 });
@@ -954,6 +990,7 @@ async fn execute_tool(
 
             let out = json!({
                 "recordId": flow_id,
+                "purpose": purpose,
                 "url": url,
                 "status": resp.status,
                 "statusText": resp.status_text,
@@ -965,5 +1002,34 @@ async fn execute_tool(
             (serde_json::to_string_pretty(&out).unwrap_or_default(), false)
         }
         _ => (format!("未知工具: {}", name), true),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clean_purpose_collapses_whitespace_and_caps_length() {
+        assert_eq!(clean_purpose_text("  复测越权\n\t替换用户ID  "), "复测越权 替换用户ID");
+        assert_eq!(clean_purpose_text("   \n\t  "), "");
+        let long = "测".repeat(250);
+        let cleaned = clean_purpose_text(&long);
+        assert_eq!(cleaned.chars().count(), 200);
+        assert!(cleaned.ends_with('…'));
+    }
+
+    #[test]
+    fn send_request_schema_requires_purpose() {
+        let defs = tool_definitions();
+        let arr = defs.as_array().expect("tools should be array");
+        let send_tool = arr
+            .iter()
+            .find(|t| t.get("name").and_then(Value::as_str) == Some("relay_send_request"))
+            .expect("relay_send_request should exist");
+        let req = send_tool["inputSchema"]["required"]
+            .as_array()
+            .expect("required array should exist");
+        assert!(req.iter().any(|v| v.as_str() == Some("purpose")));
     }
 }

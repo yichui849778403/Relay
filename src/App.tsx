@@ -193,6 +193,7 @@ export default function App() {
       api.onWorkbenchPush((payload) => {
         const tab = createEmptyTab(Date.now() % 1000, {
           title: payload.title,
+          note: payload.note ?? null,
           rawHttp: payload.rawHttp,
           host: payload.host,
           port: payload.port,
@@ -332,9 +333,11 @@ export default function App() {
       port: number;
       useHttps: boolean;
       title: string;
+      note?: string | null;
     }) => {
       const tab = createEmptyTab(tabs.length + 1, {
         title: payload.title,
+        note: payload.note ?? null,
         rawHttp: payload.rawHttp,
         host: payload.host,
         port: payload.port,

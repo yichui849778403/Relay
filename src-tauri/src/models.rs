@@ -210,6 +210,8 @@ pub struct HttpRecordSummary {
     pub intercepted: bool,
     #[serde(default = "default_record_source")]
     pub source: String, // "proxy" | "mcp"
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
     pub error: Option<String>,
 }
 

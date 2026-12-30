@@ -22,6 +22,7 @@ interface PacketInspectorProps {
     port: number;
     useHttps: boolean;
     title: string;
+    note?: string | null;
   }) => void;
 }
 
@@ -60,6 +61,7 @@ export const PacketInspector: React.FC<PacketInspectorProps> = ({
       port: s.port,
       useHttps: s.scheme === "https",
       title: `${s.method} ${s.path.split("?")[0].slice(0, 22)}`,
+      note: s.purpose ?? null,
     });
   };
 
@@ -85,7 +87,30 @@ export const PacketInspector: React.FC<PacketInspectorProps> = ({
           : "text-rose-500";
 
   return (
-    <div className="h-full grid grid-cols-2 divide-x overflow-hidden" style={{ borderColor: "var(--border-subtle)" }}>
+    <div className="h-full flex flex-col min-h-0 overflow-hidden">
+      {s.purpose && (
+        <div
+          className="px-3 py-1.5 border-b flex items-center gap-2 shrink-0 text-xs"
+          style={{
+            backgroundColor: "rgba(139, 92, 246, 0.08)",
+            borderColor: "var(--border-subtle)",
+          }}
+        >
+          <span className="shrink-0 px-1.5 py-0.5 rounded text-[10.5px] leading-none font-semibold bg-violet-500/15 text-violet-600 dark:text-violet-400">
+            AI 发包目的
+          </span>
+          <span
+            className="select-text break-all"
+            style={{ color: "var(--text-primary)" }}
+          >
+            {s.purpose}
+          </span>
+        </div>
+      )}
+      <div
+        className="flex-1 min-h-0 grid grid-cols-2 divide-x overflow-hidden"
+        style={{ borderColor: "var(--border-subtle)" }}
+      >
       {/* Request Panel */}
       <div className="flex flex-col min-w-0 min-h-0 overflow-hidden">
         <div
@@ -276,6 +301,7 @@ export const PacketInspector: React.FC<PacketInspectorProps> = ({
             <HttpEditor value={resDisplay} readOnly lineWrap={wrap} />
           )}
         </div>
+      </div>
       </div>
     </div>
   );

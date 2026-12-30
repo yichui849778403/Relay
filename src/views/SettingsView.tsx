@@ -384,7 +384,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div>
               <div className="text-xs font-medium">允许 AI 主动发包</div>
               <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                关闭时 AI 仅能读流量与推送到工作台；开启后 AI 发出的请求会实时记入历史并标为 AI
+                关闭时 AI 仅能读流量与推送到工作台；开启后 AI 发包须填写目的，并实时记入历史流量供溯源
               </div>
             </div>
             <ToggleSwitch

@@ -107,9 +107,12 @@ jobs:
           $zipName = "${{ steps.package.outputs.zip_name }}"
           $shaLine = (Get-Content -Path "SHA256SUMS.txt" -Raw).Trim()
 
+          $tagMsg = (& git tag -l --format="%(contents)" $tag | Out-String).Trim()
+          $changelog = if ($tagMsg) { "`n### 更新内容`n$tagMsg`n" } else { "" }
+
           $template = @'
           ## Relay __TAG__（Windows x64 绿色便携版）
-
+          __CHANGELOG__
           ### 使用说明
           1. 下载下方 `__ZIP__`，解压至任意目录，双击 `Relay.exe` 即可直接运行（免安装，Windows 10 / 11 系统自带 WebView2）。
           2. 点击顶栏「**免配置 Chrome**」自动启动代理并拉起独立抓包浏览器；如需给手机或微信小程序抓包，可在「设置」导出 `relay-ca.crt` 根证书并点击「启动监听」。
@@ -121,7 +124,7 @@ jobs:
           ```
           '@
 
-          $notes = $template.Replace("__TAG__", $tag).Replace("__ZIP__", $zipName).Replace("__SHA__", $shaLine)
+          $notes = $template.Replace("__TAG__", $tag).Replace("__CHANGELOG__", $changelog).Replace("__ZIP__", $zipName).Replace("__SHA__", $shaLine)
           $notes | Set-Content -Path "release-notes.md" -Encoding utf8NoBOM
 
           $ErrorActionPreference = "Continue"

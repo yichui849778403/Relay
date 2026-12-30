@@ -586,6 +586,37 @@ export const WorkbenchView: React.FC<WorkbenchViewProps> = ({
         </div>
       </div>
 
+      {/* Optional AI Purpose / Note Strip */}
+      {activeTab.note && (
+        <div
+          className="px-3 py-1.5 border-b flex items-center justify-between gap-2 shrink-0 text-xs"
+          style={{
+            backgroundColor: "rgba(139, 92, 246, 0.08)",
+            borderColor: "var(--border-subtle)",
+          }}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="shrink-0 px-1.5 py-0.5 rounded text-[10.5px] leading-none font-semibold bg-violet-500/15 text-violet-600 dark:text-violet-400">
+              AI 说明
+            </span>
+            <span
+              className="select-text break-all"
+              style={{ color: "var(--text-primary)" }}
+            >
+              {activeTab.note}
+            </span>
+          </div>
+          <button
+            onClick={() => onUpdateTab(activeTab.id, (t) => ({ ...t, note: null }))}
+            className="p-0.5 rounded cursor-pointer hover:opacity-80 shrink-0"
+            style={{ color: "var(--text-muted)" }}
+            title="隐藏此条说明"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Main Two-Column Workbench */}
       <div
         className="flex-1 grid grid-cols-2 divide-x min-h-0 overflow-hidden"

@@ -72,7 +72,7 @@
 | `relay_search_traffic` | 全文检索内存中所有请求体与解码后的响应正文，返回命中上下文片段 |
 | `relay_get_packet` | 获取指定流量 ID 的完整请求与响应报文（支持截断上限保护上下文） |
 | `relay_push_to_workbench` | **AI → 人协同**：将 AI 构造好的待测请求推成桌面工作台新标签页，供人工审阅发送 |
-| `relay_send_request` | AI 发起单次重放（支持复用指定抓包 ID 的全部 Cookie/Header），并自动记入历史流量标为 **`AI`** 便于全程审计 |
+| `relay_send_request` | AI 发起单次重放（支持复用指定抓包 ID 的全部 Cookie/Header），**强制要求填写发包目的（`purpose`）**，并自动记入历史流量标为 **`AI`** 及目的徽标便于全程溯源 |
 
 > **安全边界**：默认处于只读协作模式，只有手动开启「允许 AI 主动发包」后，`relay_send_request` 才允许实际发包。
 
@@ -140,7 +140,7 @@ pnpm install
 .\scripts\build-release.ps1
 ```
 
-> 打包完成后，将 `release\Relay.exe` 与同目录 `release\WebView2Loader.dll` 放在一起即可直接绿色运行，无需安装器。
+> 打包说明：使用 `windows-msvc`（如 GitHub Actions 云端发布版）会静态内嵌 WebView2Loader，仅需单个 `Relay.exe` 即可绿色运行；若本机使用 `windows-gnu` 工具链构建，将 `release\Relay.exe` 与同目录 `release\WebView2Loader.dll` 放在一起即可运行。
 
 ---
 

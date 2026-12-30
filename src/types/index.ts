@@ -75,6 +75,7 @@ export interface HttpRecordSummary {
   durationMs: number;
   intercepted: boolean;
   source: "proxy" | "mcp" | string;
+  purpose?: string | null;
   error: string | null;
 }
 
@@ -212,6 +213,7 @@ export interface ProxyTestResult {
 export interface WorkbenchTab {
   id: string;
   title: string;
+  note?: string | null;
   rawHttp: string;
   host: string;
   port: number;

@@ -62,6 +62,7 @@ interface ProxyViewProps {
     port: number;
     useHttps: boolean;
     title: string;
+    note?: string | null;
   }) => void;
   onToast: (msg: string, tone?: "info" | "error") => void;
 }
@@ -586,8 +587,8 @@ export const ProxyView: React.FC<ProxyViewProps> = ({
                 onChange={(e) => setQuickSearch(e.target.value)}
                 placeholder={
                   searchBody
-                    ? "全文搜索请求体与响应正文关键字..."
-                    : "快速搜索 Host / 路径 / 状态码..."
+                    ? "全文搜索请求体、响应正文与 AI 目的..."
+                    : "搜索 Host / 路径 / 状态码 / AI 目的..."
                 }
                 className="flex-1 min-w-0 bg-transparent outline-none text-xs"
                 style={{ color: "var(--text-primary)" }}
@@ -778,6 +779,7 @@ export const ProxyView: React.FC<ProxyViewProps> = ({
                                 port: r.port,
                                 useHttps: r.scheme === "https",
                                 title: `${r.method} ${r.path.split("?")[0].slice(0, 22)}`,
+                                note: r.purpose ?? null,
                               });
                             }
                           }}
@@ -814,20 +816,38 @@ export const ProxyView: React.FC<ProxyViewProps> = ({
                             {r.host}
                           </td>
                           <td
-                            className="py-1.5 px-2 truncate font-mono-code text-[12px]"
+                            className="py-1.5 px-2"
                             style={{ color: "var(--text-secondary)" }}
                             title={
-                              bodyHits?.get(r.id)
-                                ? `${r.url}\n命中 [${bodyHits.get(r.id)?.matchedIn}]: ${bodyHits.get(r.id)?.snippet}`
-                                : r.url
+                              [
+                                r.purpose ? `AI 发包目的：${r.purpose}` : null,
+                                r.url,
+                                bodyHits?.get(r.id)
+                                  ? `命中 [${bodyHits.get(r.id)?.matchedIn}]: ${bodyHits.get(r.id)?.snippet}`
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join("\n")
                             }
                           >
-                            {r.path}
-                            {bodyHits?.get(r.id) && (
-                              <span className="ml-2 text-[10.5px] px-1.5 py-0.2 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400">
-                                {bodyHits.get(r.id)?.snippet.slice(0, 48)}
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              {r.purpose && (
+                                <span
+                                  className="shrink-0 max-w-[220px] truncate px-1.5 py-0.5 rounded text-[10.5px] leading-none font-sans font-medium bg-violet-500/12 text-violet-600 dark:text-violet-400"
+                                  title={`AI 发包目的：${r.purpose}`}
+                                >
+                                  {r.purpose}
+                                </span>
+                              )}
+                              <span className="truncate font-mono-code text-[12px]">
+                                {r.path}
                               </span>
-                            )}
+                              {bodyHits?.get(r.id) && (
+                                <span className="shrink-0 max-w-[240px] truncate text-[10.5px] px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                                  {bodyHits.get(r.id)?.snippet.slice(0, 48)}
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td
                             className={`py-1.5 px-2 font-mono-code font-semibold ${statusBadgeColor(
@@ -1173,6 +1193,7 @@ export const ProxyView: React.FC<ProxyViewProps> = ({
                   port: r.port,
                   useHttps: r.scheme === "https",
                   title: `${r.method} ${r.path.split("?")[0].slice(0, 22)}`,
+                  note: r.purpose ?? null,
                 });
               }
             }}

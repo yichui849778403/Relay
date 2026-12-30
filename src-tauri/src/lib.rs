@@ -618,9 +618,9 @@ mod tests {
         assert_eq!(denied["result"]["isError"], true);
         assert_eq!(runtime.record_count(), 0);
 
-        // 4. Enable mcp_allow_send -> AI sends request & it is logged with source="mcp"
+        // 4a. Enable mcp_allow_send -> missing purpose is rejected for traceability
         runtime.config.write().unwrap().mcp_allow_send = true;
-        let sent = post_mcp(serde_json::json!({
+        let missing_purpose = post_mcp(serde_json::json!({
             "jsonrpc": "2.0",
             "id": 4,
             "method": "tools/call",
@@ -635,15 +635,36 @@ mod tests {
             }
         }))
         .await;
+        assert_eq!(missing_purpose["result"]["isError"], true);
+        assert_eq!(runtime.record_count(), 0);
+
+        // 4b. With purpose -> AI sends request & it is logged with source="mcp" and purpose
+        let sent = post_mcp(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {
+                "name": "relay_send_request",
+                "arguments": {
+                    "purpose": "验证健康接口回显",
+                    "rawHttp": format!("GET /check HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n", target_port),
+                    "host": "127.0.0.1",
+                    "port": target_port,
+                    "useHttps": false
+                }
+            }
+        }))
+        .await;
         assert_eq!(sent["result"]["isError"], false);
         assert_eq!(runtime.record_count(), 1);
         let summaries = runtime.list_summaries();
         assert_eq!(summaries[0].source, "mcp");
+        assert_eq!(summaries[0].purpose.as_deref(), Some("验证健康接口回显"));
 
-        // 5. relay_search_traffic finds response body token from the AI-sent request!
+        // 5. relay_search_traffic finds response body token & AI purpose from the AI-sent request!
         let search_res = post_mcp(serde_json::json!({
             "jsonrpc": "2.0",
-            "id": 5,
+            "id": 6,
             "method": "tools/call",
             "params": {
                 "name": "relay_search_traffic",
@@ -653,6 +674,20 @@ mod tests {
         .await;
         let text = search_res["result"]["content"][0]["text"].as_str().unwrap();
         assert!(text.contains("RELAY_OK_999"));
+        assert!(text.contains("验证健康接口回显"));
+
+        let purpose_search = post_mcp(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "tools/call",
+            "params": {
+                "name": "relay_search_traffic",
+                "arguments": { "query": "健康接口回显" }
+            }
+        }))
+        .await;
+        let p_text = purpose_search["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(p_text.contains("\"matchedIn\": \"purpose\""));
 
         mcp.stop().await;
     }

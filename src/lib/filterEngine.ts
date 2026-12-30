@@ -74,7 +74,7 @@ export function matchesViewFilter(
   // Always apply top quick search bar first
   const q = quickSearch.trim().toLowerCase();
   if (q) {
-    const hay = `${rec.method} ${rec.host} ${rec.path} ${rec.status ?? ""} ${rec.contentType}`.toLowerCase();
+    const hay = `${rec.method} ${rec.host} ${rec.path} ${rec.status ?? ""} ${rec.contentType} ${rec.purpose ?? ""}`.toLowerCase();
     if (!hay.includes(q)) return false;
   }
 
@@ -103,7 +103,7 @@ export function matchesViewFilter(
   }
   if (f.keyword.trim()) {
     const kws = parseCsv(f.keyword);
-    const hay = `${rec.method} ${rec.url} ${rec.contentType} ${rec.error ?? ""}`.toLowerCase();
+    const hay = `${rec.method} ${rec.url} ${rec.contentType} ${rec.purpose ?? ""} ${rec.error ?? ""}`.toLowerCase();
     checks.push(kws.some((kw) => hay.includes(kw)));
   }
   if (f.statusCodes.trim()) {
