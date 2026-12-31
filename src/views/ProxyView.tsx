@@ -4,18 +4,15 @@ import {
   ArrowRightCircle,
   ArrowUpCircle,
   ArrowUpDown,
-  Chrome,
   Code2,
   Copy,
   FileSearch,
   Filter,
   FlaskConical,
-  Play,
   Search,
   ShieldAlert,
   SlidersHorizontal,
   Sparkles,
-  Square,
   Trash2,
   FastForward,
 } from "lucide-react";
@@ -50,10 +47,6 @@ interface ProxyViewProps {
   status: ProxyStatus;
   records: HttpRecordSummary[];
   intercepts: InterceptItem[];
-  onToggleProxy: () => void;
-  onToggleMcp: () => void;
-  onOpenMcpConfig: () => void;
-  onLaunchChrome: (keepSession: boolean) => void;
   onSetInterceptMode: (mode: InterceptMode) => void;
   onClearRecords: () => void;
   onSaveCaptureFilter: (next: CaptureFilterConfig) => void;
@@ -74,10 +67,6 @@ export const ProxyView: React.FC<ProxyViewProps> = ({
   status,
   records,
   intercepts,
-  onToggleProxy,
-  onToggleMcp,
-  onOpenMcpConfig,
-  onLaunchChrome,
   onSetInterceptMode,
   onClearRecords,
   onSaveCaptureFilter,
@@ -94,7 +83,6 @@ export const ProxyView: React.FC<ProxyViewProps> = ({
   const [viewFilterOpen, setViewFilterOpen] = useState(false);
   const [captureFilterOpen, setCaptureFilterOpen] = useState(false);
   const [interceptRuleOpen, setInterceptRuleOpen] = useState(false);
-  const [keepChromeSession, setKeepChromeSession] = useState(config.chromeKeepSession);
 
   // History selection & sorting (default: newest arrival on top!)
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -119,10 +107,6 @@ export const ProxyView: React.FC<ProxyViewProps> = ({
   const [splitPercent, setSplitPercent] = useState(46);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
-
-  useEffect(() => {
-    setKeepChromeSession(config.chromeKeepSession);
-  }, [config.chromeKeepSession]);
 
   // Auto-switch to Intercept tab when a new intercepted packet arrives
   const prevInterceptCountRef = useRef(intercepts.length);
@@ -351,392 +335,276 @@ export const ProxyView: React.FC<ProxyViewProps> = ({
 
   return (
     <div className="h-full flex flex-col overflow-hidden">
-      {/* Compact Modern Top Bar */}
-      <header
-        className="h-12 px-3.5 border-b flex items-center justify-between gap-3 shrink-0 select-none"
-        style={{
-          backgroundColor: "var(--bg-surface)",
-          borderColor: "var(--border-subtle)",
-        }}
-      >
-        {/* Left: Clean Proxy Start/Stop Button + One-click Zero-Config Chrome */}
-        <div className="flex items-center gap-2">
-          <button
-            onClick={onToggleProxy}
-            className="h-8 px-3 rounded-lg text-xs leading-none font-medium inline-flex items-center gap-2 border transition-all cursor-pointer active:scale-[0.98]"
-            style={{
-              backgroundColor: status.running ? "rgba(16, 185, 129, 0.1)" : "var(--bg-surface)",
-              borderColor: status.running ? "rgba(16, 185, 129, 0.4)" : "var(--border-strong)",
-              color: status.running ? "#059669" : "var(--text-primary)",
-            }}
-            title={status.running ? "代理监听中，点击停止监听" : "点击启动本地代理监听"}
-          >
-            {status.running ? (
-              <Square className="w-2.5 h-2.5 fill-current shrink-0" />
-            ) : (
-              <Play className="w-3 h-3 fill-current shrink-0 text-blue-600 dark:text-blue-400" />
-            )}
-            <span>{status.running ? "监听中" : "启动监听"}</span>
-            <span
-              className="w-px h-3.5 shrink-0"
-              style={{
-                backgroundColor: status.running
-                  ? "rgba(16, 185, 129, 0.3)"
-                  : "var(--border-strong)",
-              }}
-            />
-            <span
-              className="tabular-nums text-xs font-normal"
-              style={{
-                color: status.running ? "#059669" : "var(--text-secondary)",
-              }}
-            >
-              {status.listenHost}:{status.listenPort}
-            </span>
-          </button>
-
-          <button
-            onClick={() => onLaunchChrome(keepChromeSession)}
-            className="h-8 px-3 rounded-lg text-xs leading-none font-medium inline-flex items-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90 active:scale-[0.98]"
-            style={{
-              backgroundColor: "var(--accent)",
-              color: "var(--accent-fg)",
-            }}
-            title="自动开启代理并拉起独立隔离的免证书 Chrome（不污染日常浏览器）"
-          >
-            <Chrome className="w-3.5 h-3.5 shrink-0" />
-            <span>免配置 Chrome</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setKeepChromeSession((v) => !v)}
-            className="h-8 px-2.5 rounded-lg text-xs leading-none font-medium inline-flex items-center gap-1.5 border cursor-pointer transition-colors"
-            style={{
-              backgroundColor: keepChromeSession ? "var(--accent-soft)" : "var(--bg-subtle)",
-              borderColor: keepChromeSession
-                ? "rgba(59, 130, 246, 0.35)"
-                : "var(--border-subtle)",
-              color: keepChromeSession ? "var(--accent)" : "var(--text-secondary)",
-            }}
-            title="开启后保留测试浏览器的 Cookie/登录态；关闭则每次全新启动并在退出时自动清理"
-          >
-            <span
-              className={`w-2 h-2 rounded-full shrink-0 transition-colors ${
-                keepChromeSession ? "bg-blue-500" : "bg-slate-400/50"
-              }`}
-            />
-            <span>保留登录态</span>
-          </button>
-        </div>
-
-        {/* Center: Intercept Mode Segmented Control */}
-        <div className="flex items-center gap-1.5">
-          <div
-            className="inline-flex p-0.5 rounded-lg border"
-            style={{
-              backgroundColor: "var(--bg-subtle)",
-              borderColor: "var(--border-subtle)",
-            }}
-          >
-            {(
-              [
-                { id: "pass", label: "自动放行" },
-                { id: "conditional", label: "条件劫持" },
-                { id: "manual", label: "手动劫持" },
-              ] as { id: InterceptMode; label: string }[]
-            ).map((m) => {
-              const active = status.interceptMode === m.id;
-              const isIntercept = m.id !== "pass";
-              return (
-                <button
-                  key={m.id}
-                  onClick={() => onSetInterceptMode(m.id)}
-                  className="h-7 px-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer"
-                  style={{
-                    backgroundColor: active
-                      ? isIntercept
-                        ? "rgba(245, 158, 11, 0.16)"
-                        : "var(--bg-surface)"
-                      : "transparent",
-                    color: active
-                      ? isIntercept
-                        ? "#d97706"
-                        : "var(--text-primary)"
-                      : "var(--text-secondary)",
-                  }}
-                >
-                  {m.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <button
-            onClick={() => setInterceptRuleOpen(true)}
-            className="h-8 px-2.5 rounded-lg text-xs inline-flex items-center gap-1 border cursor-pointer hover:opacity-90"
-            style={{
-              backgroundColor: "var(--bg-subtle)",
-              borderColor: "var(--border-subtle)",
-              color: "var(--text-secondary)",
-            }}
-            title="设置条件劫持的域名/路径/方法规则"
-          >
-            <ShieldAlert className="w-3.5 h-3.5" />
-            劫持条件
-          </button>
-        </div>
-
-        {/* Right: Capture Filter + Clear */}
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={() => setCaptureFilterOpen(true)}
-            className="h-8 px-2.5 rounded-lg text-xs inline-flex items-center gap-1.5 border cursor-pointer hover:opacity-90"
-            style={{
-              backgroundColor: config.captureFilter.enabled
-                ? "var(--accent-soft)"
-                : "var(--bg-subtle)",
-              borderColor: config.captureFilter.enabled
-                ? "rgba(59, 130, 246, 0.3)"
-                : "var(--border-subtle)",
-              color: config.captureFilter.enabled ? "var(--accent)" : "var(--text-secondary)",
-            }}
-            title="采集过滤器：决定哪些流量压根不抓（直接放行不占内存）"
-          >
-            <Filter className="w-3.5 h-3.5" />
-            采集过滤
-          </button>
-
-          <button
-            onClick={() => {
-              onClearRecords();
-              setSelectedId(null);
-              setSelectedDetail(null);
-            }}
-            className="h-8 px-2.5 rounded-lg text-xs inline-flex items-center gap-1 border cursor-pointer hover:opacity-90"
-            style={{
-              backgroundColor: "var(--bg-subtle)",
-              borderColor: "var(--border-subtle)",
-              color: "var(--text-secondary)",
-            }}
-            title="清空内存中的历史抓包记录"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            清空
-          </button>
-        </div>
-      </header>
-
-      {/* Secondary Sub-tab & Filter Bar */}
+      {/* Unified Proxy Sub-toolbar: Left (Tabs + Intercept Mode) | Right (Search/Batch + Capture Filter & Clear) */}
       <div
-        className="h-10 px-3.5 border-b flex items-center justify-between gap-3 shrink-0"
+        className="h-10 px-3 border-b flex items-center justify-between gap-2 shrink-0 select-none"
         style={{
           backgroundColor: "var(--bg-canvas)",
           borderColor: "var(--border-subtle)",
         }}
       >
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => setSubTab("history")}
-            className="h-7 px-3 rounded-md text-xs leading-none font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-            style={{
-              backgroundColor: subTab === "history" ? "var(--bg-surface)" : "transparent",
-              color: subTab === "history" ? "var(--text-primary)" : "var(--text-secondary)",
-              border:
-                subTab === "history" ? "1px solid var(--border-subtle)" : "1px solid transparent",
-            }}
-          >
-            <span>历史流量</span>
-            <span
-              className="text-[11px] leading-none tabular-nums px-1.5 py-0.5 rounded-full"
-              style={{ backgroundColor: "var(--bg-subtle)", color: "var(--text-muted)" }}
-            >
-              {filteredRecords.length === records.length
-                ? records.length
-                : `${filteredRecords.length}/${records.length}`}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setSubTab("intercept")}
-            className="h-7 px-3 rounded-md text-xs leading-none font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-            style={{
-              backgroundColor: subTab === "intercept" ? "var(--bg-surface)" : "transparent",
-              color: subTab === "intercept" ? "var(--text-primary)" : "var(--text-secondary)",
-              border:
-                subTab === "intercept" ? "1px solid var(--border-subtle)" : "1px solid transparent",
-            }}
-          >
-            <span>劫持队列</span>
-            {intercepts.length > 0 && (
-              <span className="text-[10.5px] leading-none tabular-nums font-semibold px-1.5 py-0.5 rounded-full bg-amber-500 text-white">
-                {intercepts.length}
-              </span>
-            )}
-          </button>
-        </div>
-
-        {/* Center: Compact MCP Status Capsule (Local / LAN + Quick Client Config) */}
-        <div
-          className="inline-flex items-center overflow-hidden rounded-full border shrink-0 select-none"
-          style={{
-            backgroundColor: "var(--bg-surface)",
-            borderColor: status.mcpRunning
-              ? status.mcpAuthRequired
-                ? "rgba(245, 158, 11, 0.35)"
-                : "rgba(16, 185, 129, 0.35)"
-              : "var(--border-strong)",
-          }}
-        >
-          <button
-            type="button"
-            onClick={onToggleMcp}
-            className={`h-7 px-2.5 inline-flex items-center gap-1.5 text-[11.5px] font-medium whitespace-nowrap cursor-pointer transition-colors hover:opacity-90 ${
-              status.mcpRunning
-                ? "text-emerald-700 dark:text-emerald-300"
-                : ""
-            }`}
-            style={{
-              background: status.mcpRunning
-                ? "linear-gradient(to right, rgba(16, 185, 129, 0.12), rgba(59, 130, 246, 0.12))"
-                : "transparent",
-              color: status.mcpRunning ? undefined : "var(--text-secondary)",
-            }}
-            title={
-              status.mcpRunning
-                ? status.mcpAuthRequired
-                  ? `MCP 局域网监听中 (${status.mcpBindHost}:${status.mcpPort}，已启用 Token 鉴权)，点击停止`
-                  : `MCP 本地运行中 (${status.mcpBindHost}:${status.mcpPort})，点击停止`
-                : status.mcpAuthRequired
-                  ? `点击启动 MCP 服务（局域网监听 ${status.mcpBindHost}:${status.mcpPort}，已启用 Token 鉴权）`
-                  : `点击启动本地 MCP 服务（${status.mcpBindHost}:${status.mcpPort}）`
-            }
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                status.mcpRunning
-                  ? "bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.75)]"
-                  : "bg-slate-400"
-              }`}
-            />
-            <span>{status.mcpRunning ? "MCP 运行中" : "启动 MCP"}</span>
-            <span className="font-mono-code text-[11px] opacity-80">
-              {status.mcpBindHost}:{status.mcpPort}
-            </span>
-            {status.mcpAuthRequired && (
-              <span className="rounded bg-amber-500/20 px-1 py-0.5 text-[9.5px] font-semibold leading-none text-amber-700 dark:text-amber-300">
-                LAN
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={onOpenMcpConfig}
-            title="查看并一键复制 MCP 客户端配置（HTTP / SSE / 防火墙命令）"
-            className="h-7 px-2 inline-flex items-center border-l cursor-pointer transition-colors hover:opacity-80"
-            style={{
-              borderColor: "var(--border-subtle)",
-              color: "var(--text-secondary)",
-            }}
-          >
-            <Copy className="w-3 h-3" />
-          </button>
-        </div>
-
-        {subTab === "history" ? (
-          <div className="flex items-center gap-2 relative">
-            <div
-              className="h-7 w-72 pl-2.5 pr-1 rounded-md border flex items-center gap-1.5"
+        {/* Left: Sub-tabs + Intercept Controls (anchored left, zero shift on tab switch) */}
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setSubTab("history")}
+              className="h-7 px-2.5 rounded-md text-xs leading-none font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
               style={{
-                backgroundColor: "var(--bg-surface)",
-                borderColor: searchBody ? "rgba(59, 130, 246, 0.45)" : "var(--border-strong)",
+                backgroundColor: subTab === "history" ? "var(--bg-surface)" : "transparent",
+                color: subTab === "history" ? "var(--text-primary)" : "var(--text-secondary)",
+                border:
+                  subTab === "history"
+                    ? "1px solid var(--border-subtle)"
+                    : "1px solid transparent",
               }}
             >
-              <Search className="w-3.5 h-3.5 shrink-0" style={{ color: "var(--text-muted)" }} />
-              <input
-                value={quickSearch}
-                onChange={(e) => setQuickSearch(e.target.value)}
-                placeholder={
-                  searchBody
-                    ? "全文搜索请求体、响应正文与 AI 目的..."
-                    : "搜索 Host / 路径 / 状态码 / AI 目的..."
-                }
-                className="flex-1 min-w-0 bg-transparent outline-none text-xs"
-                style={{ color: "var(--text-primary)" }}
-              />
-              <button
-                type="button"
-                onClick={() => setSearchBody((b) => !b)}
-                className="h-5 px-1.5 rounded text-[10.5px] font-medium inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
-                style={{
-                  backgroundColor: searchBody ? "var(--accent-soft)" : "var(--bg-subtle)",
-                  color: searchBody ? "var(--accent)" : "var(--text-secondary)",
-                }}
-                title="开启后在内存中全文检索请求头/请求体与解码后的响应正文"
+              <span>历史流量</span>
+              <span
+                className="text-[11px] leading-none tabular-nums px-1.5 py-0.5 rounded-full"
+                style={{ backgroundColor: "var(--bg-subtle)", color: "var(--text-muted)" }}
               >
-                <FileSearch className="w-3 h-3" />
-                {searchingBody ? "检索中" : "搜正文"}
-              </button>
-            </div>
+                {filteredRecords.length === records.length
+                  ? records.length
+                  : `${filteredRecords.length}/${records.length}`}
+              </span>
+            </button>
 
-            <div className="relative">
-              <button
-                onClick={() => setViewFilterOpen((v) => !v)}
-                className="h-7 px-2.5 rounded-md border text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                style={{
-                  backgroundColor: viewFilterActive ? "var(--accent-soft)" : "var(--bg-surface)",
-                  borderColor: viewFilterActive
-                    ? "rgba(59, 130, 246, 0.35)"
-                    : "var(--border-strong)",
-                  color: viewFilterActive ? "var(--accent)" : "var(--text-secondary)",
-                }}
-                title="展示筛选器：已抓下来的包临时只展示/屏蔽，不删除原数据"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                展示筛选
-                {viewFilterActive && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-                )}
-              </button>
-
-              <ViewFilterPopover
-                open={viewFilterOpen}
-                value={viewFilter}
-                onChange={setViewFilter}
-                onClose={() => setViewFilterOpen(false)}
-              />
-            </div>
+            <button
+              type="button"
+              onClick={() => setSubTab("intercept")}
+              className="h-7 px-2.5 rounded-md text-xs leading-none font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+              style={{
+                backgroundColor: subTab === "intercept" ? "var(--bg-surface)" : "transparent",
+                color: subTab === "intercept" ? "var(--text-primary)" : "var(--text-secondary)",
+                border:
+                  subTab === "intercept"
+                    ? "1px solid var(--border-subtle)"
+                    : "1px solid transparent",
+              }}
+            >
+              <span>劫持队列</span>
+              {intercepts.length > 0 && (
+                <span className="text-[10.5px] leading-none tabular-nums font-semibold px-1.5 py-0.5 rounded-full bg-amber-500 text-white">
+                  {intercepts.length}
+                </span>
+              )}
+            </button>
           </div>
-        ) : (
+
+          <span
+            className="w-px h-4 shrink-0"
+            style={{ backgroundColor: "var(--border-strong)" }}
+          />
+
+          {/* Intercept Mode Segmented Control + Rules */}
           <div className="flex items-center gap-1.5">
-            {intercepts.length > 0 && (
+            <div
+              className="inline-flex h-7 items-center p-0.5 rounded-md border"
+              style={{
+                backgroundColor: "var(--bg-subtle)",
+                borderColor: "var(--border-subtle)",
+              }}
+            >
+              {(
+                [
+                  { id: "pass", label: "自动放行" },
+                  { id: "conditional", label: "条件劫持" },
+                  { id: "manual", label: "手动劫持" },
+                ] as { id: InterceptMode; label: string }[]
+              ).map((m) => {
+                const active = status.interceptMode === m.id;
+                const isIntercept = m.id !== "pass";
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => onSetInterceptMode(m.id)}
+                    className="h-6 px-2 rounded text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
+                    style={{
+                      backgroundColor: active
+                        ? isIntercept
+                          ? "rgba(245, 158, 11, 0.16)"
+                          : "var(--bg-surface)"
+                        : "transparent",
+                      color: active
+                        ? isIntercept
+                          ? "#d97706"
+                          : "var(--text-primary)"
+                        : "var(--text-secondary)",
+                    }}
+                  >
+                    {m.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setInterceptRuleOpen(true)}
+              className="h-7 px-2 rounded-md text-xs inline-flex items-center gap-1 whitespace-nowrap border cursor-pointer hover:opacity-90"
+              style={{
+                backgroundColor: "var(--bg-surface)",
+                borderColor: "var(--border-strong)",
+                color: "var(--text-secondary)",
+              }}
+              title="设置条件劫持的域名/路径/方法规则"
+            >
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+              <span>劫持条件</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Right: Tab-specific Search/Batch + Capture Filter & Clear (anchored right, zero shift) */}
+        <div className="flex items-center gap-1.5 min-w-0">
+          {subTab === "history" ? (
+            <>
+              <div
+                className="h-7 w-44 lg:w-56 xl:w-72 pl-2.5 pr-1 rounded-md border flex items-center gap-1.5"
+                style={{
+                  backgroundColor: "var(--bg-surface)",
+                  borderColor: searchBody ? "rgba(59, 130, 246, 0.45)" : "var(--border-strong)",
+                }}
+              >
+                <Search
+                  className="w-3.5 h-3.5 shrink-0"
+                  style={{ color: "var(--text-muted)" }}
+                />
+                <input
+                  value={quickSearch}
+                  onChange={(e) => setQuickSearch(e.target.value)}
+                  placeholder={
+                    searchBody
+                      ? "全文搜索请求体、响应正文与 AI 目的..."
+                      : "搜索 Host / 路径 / 状态码 / AI 目的..."
+                  }
+                  className="flex-1 min-w-0 bg-transparent outline-none text-xs"
+                  style={{ color: "var(--text-primary)" }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setSearchBody((b) => !b)}
+                  className="h-5 px-1.5 rounded text-[10.5px] font-medium inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors whitespace-nowrap"
+                  style={{
+                    backgroundColor: searchBody ? "var(--accent-soft)" : "var(--bg-subtle)",
+                    color: searchBody ? "var(--accent)" : "var(--text-secondary)",
+                  }}
+                  title="开启后在内存中全文检索请求头/请求体与解码后的响应正文"
+                >
+                  <FileSearch className="w-3 h-3 shrink-0" />
+                  <span>{searchingBody ? "检索中" : "搜正文"}</span>
+                </button>
+              </div>
+
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setViewFilterOpen((v) => !v)}
+                  className="h-7 px-2 rounded-md border text-xs inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  style={{
+                    backgroundColor: viewFilterActive
+                      ? "var(--accent-soft)"
+                      : "var(--bg-surface)",
+                    borderColor: viewFilterActive
+                      ? "rgba(59, 130, 246, 0.35)"
+                      : "var(--border-strong)",
+                    color: viewFilterActive ? "var(--accent)" : "var(--text-secondary)",
+                  }}
+                  title="展示筛选器：已抓下来的包临时只展示/屏蔽，不删除原数据"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                  <span>展示筛选</span>
+                  {viewFilterActive && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+                  )}
+                </button>
+
+                <ViewFilterPopover
+                  open={viewFilterOpen}
+                  value={viewFilter}
+                  onChange={setViewFilter}
+                  onClose={() => setViewFilterOpen(false)}
+                />
+              </div>
+            </>
+          ) : (
+            intercepts.length > 0 && (
               <>
                 <button
+                  type="button"
                   onClick={() => api.forwardAllIntercepts()}
-                  className="h-7 px-2.5 rounded-md text-xs font-medium inline-flex items-center gap-1 border cursor-pointer hover:opacity-90"
+                  className="h-7 px-2.5 rounded-md text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap border cursor-pointer hover:opacity-90 shrink-0"
                   style={{
                     backgroundColor: "var(--bg-surface)",
                     borderColor: "var(--border-strong)",
                     color: "var(--text-primary)",
                   }}
                 >
-                  <FastForward className="w-3.5 h-3.5" />
-                  全部放行 ({intercepts.length})
+                  <FastForward className="w-3.5 h-3.5 shrink-0" />
+                  <span>全部放行 ({intercepts.length})</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => api.dropAllIntercepts()}
-                  className="h-7 px-2.5 rounded-md text-xs inline-flex items-center gap-1 border cursor-pointer text-rose-500 hover:opacity-90"
+                  className="h-7 px-2.5 rounded-md text-xs inline-flex items-center gap-1 whitespace-nowrap border cursor-pointer text-rose-500 hover:opacity-90 shrink-0"
                   style={{
                     backgroundColor: "var(--bg-surface)",
                     borderColor: "var(--border-strong)",
                   }}
                 >
-                  全部丢弃
+                  <span>全部丢弃</span>
                 </button>
               </>
-            )}
-          </div>
-        )}
+            )
+          )}
+
+          {(subTab === "history" || intercepts.length > 0) && (
+            <span
+              className="w-px h-4 mx-0.5 shrink-0"
+              style={{ backgroundColor: "var(--border-strong)" }}
+            />
+          )}
+
+          <button
+            type="button"
+            onClick={() => setCaptureFilterOpen(true)}
+            className="h-7 px-2 rounded-md text-xs inline-flex items-center gap-1 whitespace-nowrap border cursor-pointer hover:opacity-90 shrink-0"
+            style={{
+              backgroundColor: config.captureFilter.enabled
+                ? "var(--accent-soft)"
+                : "var(--bg-surface)",
+              borderColor: config.captureFilter.enabled
+                ? "rgba(59, 130, 246, 0.35)"
+                : "var(--border-strong)",
+              color: config.captureFilter.enabled ? "var(--accent)" : "var(--text-secondary)",
+            }}
+            title="采集过滤器：决定哪些流量压根不抓（直接放行不占内存）"
+          >
+            <Filter className="w-3.5 h-3.5 shrink-0" />
+            <span>采集过滤</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onClearRecords();
+              setSelectedId(null);
+              setSelectedDetail(null);
+            }}
+            className="h-7 px-2 rounded-md text-xs inline-flex items-center gap-1 whitespace-nowrap border cursor-pointer hover:opacity-90 shrink-0"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor: "var(--border-strong)",
+              color: "var(--text-secondary)",
+            }}
+            title="清空内存中的历史抓包记录"
+          >
+            <Trash2 className="w-3.5 h-3.5 shrink-0" />
+            <span>清空</span>
+          </button>
+        </div>
       </div>
 
       {/* Main Resizable Split Area */}

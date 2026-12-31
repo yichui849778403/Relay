@@ -113,10 +113,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     void onRefreshLanIps();
   }, [onRefreshLanIps]);
 
-  // Keep theme in sync if changed from sidebar while SettingsView is open
+  // Keep quick-toggled settings (theme / MCP running / AI send gate) in sync with TopBar
   useEffect(() => {
-    setDraft((d) => (d.theme === config.theme ? d : { ...d, theme: config.theme }));
-  }, [config.theme]);
+    setDraft((d) => {
+      if (
+        d.theme === config.theme &&
+        d.mcpEnabled === config.mcpEnabled &&
+        d.mcpAllowSend === config.mcpAllowSend
+      ) {
+        return d;
+      }
+      return {
+        ...d,
+        theme: config.theme,
+        mcpEnabled: config.mcpEnabled,
+        mcpAllowSend: config.mcpAllowSend,
+      };
+    });
+  }, [config.theme, config.mcpEnabled, config.mcpAllowSend]);
 
   const effectiveBindHost =
     bindMode === "local"

@@ -13,7 +13,7 @@ import type {
 } from "./types";
 import { api } from "./lib/tauri";
 import { extractTargetFromRawHttp } from "./lib/httpFormat";
-import { Sidebar } from "./components/Sidebar";
+import { TopBar } from "./components/TopBar";
 import { McpConfigModal } from "./components/McpConfigModal";
 import { ProxyView } from "./views/ProxyView";
 import { WorkbenchView } from "./views/WorkbenchView";
@@ -60,7 +60,9 @@ function createEmptyTab(index: number, overrides?: Partial<WorkbenchTab>): Workb
 
 export default function App() {
   const [activePage, setActivePage] = useState<NavPage>("proxy");
+  const [lastWorkPage, setLastWorkPage] = useState<"proxy" | "workbench">("proxy");
   const [config, setConfig] = useState<AppConfig | null>(null);
+  const [keepChromeSession, setKeepChromeSession] = useState(false);
   const [status, setStatus] = useState<ProxyStatus>({
     running: false,
     listenHost: "127.0.0.1",
@@ -90,6 +92,12 @@ export default function App() {
       setActiveTabId(tabs[0].id);
     }
   }, [activeTabId, tabs]);
+
+  useEffect(() => {
+    if (config) {
+      setKeepChromeSession(config.chromeKeepSession);
+    }
+  }, [config?.chromeKeepSession]);
 
   const showToast = useCallback((msg: string, tone: "info" | "error" = "info") => {
     setToast({ msg, tone });
@@ -322,6 +330,47 @@ export default function App() {
     }
   };
 
+  const handleToggleAllowSendQuick = async () => {
+    if (!config) return;
+    const nextAllow = !config.mcpAllowSend;
+    try {
+      const [savedCfg, st] = await api.setMcpSettings(
+        status.mcpRunning,
+        config.mcpBindHost,
+        config.mcpPort,
+        config.mcpAuthToken,
+        nextAllow
+      );
+      setConfig(savedCfg);
+      setStatus(st);
+      showToast(
+        nextAllow
+          ? "已开启「允许 AI 发包」（AI 发包须填写目的并实时记入历史流量）"
+          : "已切换为「只读模式」（AI 仅可读取流量与推送到工作台）"
+      );
+    } catch (e) {
+      showToast(`切换 AI 权限失败: ${String(e)}`, "error");
+    }
+  };
+
+  const handleSelectPage = (page: NavPage) => {
+    setActivePage(page);
+    if (page !== "settings") {
+      setLastWorkPage(page);
+    }
+    if (page === "workbench") setWorkbenchUnread(false);
+    if (page === "settings") void refreshLanIps();
+  };
+
+  const handleToggleSettings = () => {
+    if (activePage === "settings") {
+      setActivePage(lastWorkPage);
+    } else {
+      void refreshLanIps();
+      setActivePage("settings");
+    }
+  };
+
   const openMcpConfigModal = (pendingApply = false) => {
     void refreshLanIps();
     setMcpModalPendingApply(pendingApply);
@@ -398,7 +447,9 @@ export default function App() {
       });
       setTabs((prev) => [...prev, tab]);
       setActiveTabId(tab.id);
+      setLastWorkPage("workbench");
       setActivePage("workbench");
+      setWorkbenchUnread(false);
     },
     [tabs.length]
   );
@@ -521,36 +572,32 @@ export default function App() {
   }
 
   return (
-    <div className="h-full w-full flex overflow-hidden">
-      <Sidebar
+    <div className="h-full w-full flex flex-col overflow-hidden">
+      <TopBar
         activePage={activePage}
-        onSelectPage={(page) => {
-          setActivePage(page);
-          if (page === "workbench") setWorkbenchUnread(false);
-          if (page === "settings") void refreshLanIps();
-        }}
-        proxyRunning={status.running}
-        mcpRunning={status.mcpRunning}
-        mcpBindHost={status.mcpBindHost}
-        mcpPort={status.mcpPort}
-        mcpAuthRequired={status.mcpAuthRequired}
+        status={status}
+        keepChromeSession={keepChromeSession}
         pendingIntercepts={intercepts.length}
         workbenchUnread={workbenchUnread}
         theme={config.theme}
+        onSelectPage={handleSelectPage}
+        onToggleSettings={handleToggleSettings}
+        onToggleProxy={handleToggleProxy}
+        onLaunchChrome={() => handleLaunchChrome(keepChromeSession)}
+        onToggleKeepChromeSession={() => setKeepChromeSession((v) => !v)}
+        onToggleMcp={handleToggleMcpQuick}
+        onOpenMcpConfig={() => openMcpConfigModal(false)}
+        onToggleAllowSend={handleToggleAllowSendQuick}
         onCycleTheme={handleCycleTheme}
       />
 
-      <main className="flex-1 min-w-0 h-full overflow-hidden relative">
+      <main className="flex-1 min-h-0 w-full overflow-hidden relative">
         <div className={activePage === "proxy" ? "h-full" : "hidden"}>
           <ProxyView
             config={config}
             status={status}
             records={records}
             intercepts={intercepts}
-            onToggleProxy={handleToggleProxy}
-            onToggleMcp={handleToggleMcpQuick}
-            onOpenMcpConfig={() => openMcpConfigModal(false)}
-            onLaunchChrome={handleLaunchChrome}
             onSetInterceptMode={handleSetInterceptMode}
             onClearRecords={handleClearRecords}
             onSaveCaptureFilter={handleSaveCaptureFilter}
