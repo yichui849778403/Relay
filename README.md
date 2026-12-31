@@ -32,10 +32,18 @@
 ### 抓包、三层过滤与正文全文检索
 ![Relay Proxy View](docs/screenshot-proxy.png)
 
+### AI 意图全链路留痕与人工复核（`purpose` / `note`）
+通过内置 MCP 协同测试时，AI 每一次调用 `relay_send_request` 主动发包都**强制要求填写发包目的（`purpose`）**，通过 `relay_push_to_workbench` 推送待测请求时也可附带验证思路（`note`），在**历史流量、报文详情、重放工作台**三个位置全程留痕、可检索、可审计：
+- **① 历史流量列表**：AI 发起的请求在序号列标记紫色 `AI` 徽标、在路径列左侧直接展示紫色意图标签，一眼区分人工浏览与 AI 试探，并支持顶部搜索框直接按 AI 意图关键字检索。
+- **② 报文详情页**：选中任意 AI 流量后，请求/响应区正上方常驻完整的「**AI 发包目的**」紫色横条（长意图不截断），对照完整请求与响应逐包复核。
+- **③ 重放 / Fuzz 工作台**：AI 推送待测包或从历史 AI 流量转入工作台时，标签页顶部常驻「**AI 说明**」横条，保留 AI 的修改点与验证思路供安全人员审阅后再手动发包。
+
+![Relay AI Intent Traceability](docs/screenshot-ai-intent.png)
+
 ### 重放与高并发 Fuzz 二合一工作台
 ![Relay Workbench View](docs/screenshot-workbench.png)
 
-### 代理、转发链与内置 MCP 设置
+### 代理、转发链与内置 MCP（支持局域网与 Token 鉴权）
 ![Relay Settings View](docs/screenshot-settings.png)
 
 ---
