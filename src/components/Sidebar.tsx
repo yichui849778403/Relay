@@ -14,7 +14,9 @@ interface SidebarProps {
   onSelectPage: (page: NavPage) => void;
   proxyRunning: boolean;
   mcpRunning: boolean;
+  mcpBindHost: string;
   mcpPort: number;
+  mcpAuthRequired: boolean;
   pendingIntercepts: number;
   workbenchUnread: boolean;
   theme: ThemeMode;
@@ -26,7 +28,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectPage,
   proxyRunning,
   mcpRunning,
+  mcpBindHost,
   mcpPort,
+  mcpAuthRequired,
   pendingIntercepts,
   workbenchUnread,
   theme,
@@ -55,7 +59,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: "settings",
-      label: mcpRunning ? `设置（MCP 运行中 :${mcpPort}）` : "设置",
+      label: mcpRunning
+        ? `设置（MCP 运行中 ${mcpBindHost}:${mcpPort}${mcpAuthRequired ? " · LAN" : ""}）`
+        : "设置",
       icon: <Settings className="w-[18px] h-[18px]" />,
       bottomDotColor: mcpRunning ? "bg-violet-500" : undefined,
     },

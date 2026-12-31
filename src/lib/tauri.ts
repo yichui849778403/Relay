@@ -22,6 +22,8 @@ import type {
 
 export const api = {
   getConfig: () => invoke<AppConfig>("get_config"),
+  getLanIps: () => invoke<string[]>("get_lan_ips"),
+  generateMcpToken: () => invoke<string>("generate_mcp_token"),
   saveConfig: (config: AppConfig) => invoke<AppConfig>("save_app_config", { config }),
   updateCaptureFilter: (captureFilter: CaptureFilterConfig) =>
     invoke<AppConfig>("update_capture_filter", { captureFilter }),
@@ -29,8 +31,20 @@ export const api = {
     invoke<AppConfig>("update_intercept_rule", { interceptRule }),
 
   getProxyStatus: () => invoke<ProxyStatus>("get_proxy_status"),
-  setMcpSettings: (enabled: boolean, port: number, allowSend: boolean) =>
-    invoke<[AppConfig, ProxyStatus]>("set_mcp_settings", { enabled, port, allowSend }),
+  setMcpSettings: (
+    enabled: boolean,
+    bindHost: string,
+    port: number,
+    authToken: string,
+    allowSend: boolean
+  ) =>
+    invoke<[AppConfig, ProxyStatus]>("set_mcp_settings", {
+      enabled,
+      bindHost,
+      port,
+      authToken,
+      allowSend,
+    }),
   startProxy: () => invoke<ProxyStatus>("start_proxy"),
   stopProxy: () => invoke<ProxyStatus>("stop_proxy"),
   restartProxy: () => invoke<ProxyStatus>("restart_proxy"),

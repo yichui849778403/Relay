@@ -42,7 +42,9 @@ export interface AppConfig {
   captureFilter: CaptureFilterConfig;
   interceptRule: InterceptRuleConfig;
   mcpEnabled: boolean;
+  mcpBindHost: string;
   mcpPort: number;
+  mcpAuthToken: string;
   mcpAllowSend: boolean;
 }
 
@@ -55,7 +57,9 @@ export interface ProxyStatus {
   totalRecords: number;
   detectedChromePath: string | null;
   mcpRunning: boolean;
+  mcpBindHost: string;
   mcpPort: number;
+  mcpAuthRequired: boolean;
   mcpAllowSend: boolean;
 }
 

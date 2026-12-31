@@ -141,10 +141,18 @@ pub struct AppConfig {
     pub intercept_rule: InterceptRuleConfig,
     #[serde(default)]
     pub mcp_enabled: bool,
+    #[serde(default = "default_mcp_bind_host")]
+    pub mcp_bind_host: String,
     #[serde(default = "default_mcp_port")]
     pub mcp_port: u16,
     #[serde(default)]
+    pub mcp_auth_token: String,
+    #[serde(default)]
     pub mcp_allow_send: bool,
+}
+
+fn default_mcp_bind_host() -> String {
+    "127.0.0.1".to_string()
 }
 
 fn default_mcp_port() -> u16 {
@@ -170,7 +178,9 @@ impl Default for AppConfig {
             capture_filter: CaptureFilterConfig::default(),
             intercept_rule: InterceptRuleConfig::default(),
             mcp_enabled: false,
+            mcp_bind_host: default_mcp_bind_host(),
             mcp_port: 18083,
+            mcp_auth_token: String::new(),
             mcp_allow_send: false,
         }
     }
@@ -187,7 +197,9 @@ pub struct ProxyStatus {
     pub total_records: usize,
     pub detected_chrome_path: Option<String>,
     pub mcp_running: bool,
+    pub mcp_bind_host: String,
     pub mcp_port: u16,
+    pub mcp_auth_required: bool,
     pub mcp_allow_send: bool,
 }
 

@@ -51,6 +51,8 @@ interface ProxyViewProps {
   records: HttpRecordSummary[];
   intercepts: InterceptItem[];
   onToggleProxy: () => void;
+  onToggleMcp: () => void;
+  onOpenMcpConfig: () => void;
   onLaunchChrome: (keepSession: boolean) => void;
   onSetInterceptMode: (mode: InterceptMode) => void;
   onClearRecords: () => void;
@@ -73,6 +75,8 @@ export const ProxyView: React.FC<ProxyViewProps> = ({
   records,
   intercepts,
   onToggleProxy,
+  onToggleMcp,
+  onOpenMcpConfig,
   onLaunchChrome,
   onSetInterceptMode,
   onClearRecords,
@@ -569,6 +573,73 @@ export const ProxyView: React.FC<ProxyViewProps> = ({
                 {intercepts.length}
               </span>
             )}
+          </button>
+        </div>
+
+        {/* Center: Compact MCP Status Capsule (Local / LAN + Quick Client Config) */}
+        <div
+          className="inline-flex items-center overflow-hidden rounded-full border shrink-0 select-none"
+          style={{
+            backgroundColor: "var(--bg-surface)",
+            borderColor: status.mcpRunning
+              ? status.mcpAuthRequired
+                ? "rgba(245, 158, 11, 0.35)"
+                : "rgba(16, 185, 129, 0.35)"
+              : "var(--border-strong)",
+          }}
+        >
+          <button
+            type="button"
+            onClick={onToggleMcp}
+            className={`h-7 px-2.5 inline-flex items-center gap-1.5 text-[11.5px] font-medium whitespace-nowrap cursor-pointer transition-colors hover:opacity-90 ${
+              status.mcpRunning
+                ? "text-emerald-700 dark:text-emerald-300"
+                : ""
+            }`}
+            style={{
+              background: status.mcpRunning
+                ? "linear-gradient(to right, rgba(16, 185, 129, 0.12), rgba(59, 130, 246, 0.12))"
+                : "transparent",
+              color: status.mcpRunning ? undefined : "var(--text-secondary)",
+            }}
+            title={
+              status.mcpRunning
+                ? status.mcpAuthRequired
+                  ? `MCP 局域网监听中 (${status.mcpBindHost}:${status.mcpPort}，已启用 Token 鉴权)，点击停止`
+                  : `MCP 本地运行中 (${status.mcpBindHost}:${status.mcpPort})，点击停止`
+                : status.mcpAuthRequired
+                  ? `点击启动 MCP 服务（局域网监听 ${status.mcpBindHost}:${status.mcpPort}，已启用 Token 鉴权）`
+                  : `点击启动本地 MCP 服务（${status.mcpBindHost}:${status.mcpPort}）`
+            }
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                status.mcpRunning
+                  ? "bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.75)]"
+                  : "bg-slate-400"
+              }`}
+            />
+            <span>{status.mcpRunning ? "MCP 运行中" : "启动 MCP"}</span>
+            <span className="font-mono-code text-[11px] opacity-80">
+              {status.mcpBindHost}:{status.mcpPort}
+            </span>
+            {status.mcpAuthRequired && (
+              <span className="rounded bg-amber-500/20 px-1 py-0.5 text-[9.5px] font-semibold leading-none text-amber-700 dark:text-amber-300">
+                LAN
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenMcpConfig}
+            title="查看并一键复制 MCP 客户端配置（HTTP / SSE / 防火墙命令）"
+            className="h-7 px-2 inline-flex items-center border-l cursor-pointer transition-colors hover:opacity-80"
+            style={{
+              borderColor: "var(--border-subtle)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            <Copy className="w-3 h-3" />
           </button>
         </div>
 

@@ -14,6 +14,7 @@ import type {
 import { api } from "./lib/tauri";
 import { extractTargetFromRawHttp } from "./lib/httpFormat";
 import { Sidebar } from "./components/Sidebar";
+import { McpConfigModal } from "./components/McpConfigModal";
 import { ProxyView } from "./views/ProxyView";
 import { WorkbenchView } from "./views/WorkbenchView";
 import { SettingsView } from "./views/SettingsView";
@@ -69,9 +70,14 @@ export default function App() {
     totalRecords: 0,
     detectedChromePath: null,
     mcpRunning: false,
+    mcpBindHost: "127.0.0.1",
     mcpPort: 18083,
+    mcpAuthRequired: false,
     mcpAllowSend: false,
   });
+  const [lanIps, setLanIps] = useState<string[]>([]);
+  const [mcpModalOpen, setMcpModalOpen] = useState(false);
+  const [mcpModalPendingApply, setMcpModalPendingApply] = useState(false);
   const [records, setRecords] = useState<HttpRecordSummary[]>([]);
   const [intercepts, setIntercepts] = useState<InterceptItem[]>([]);
   const [tabs, setTabs] = useState<WorkbenchTab[]>(() => [createEmptyTab(1)]);
@@ -90,6 +96,15 @@ export default function App() {
     setTimeout(() => {
       setToast((cur) => (cur?.msg === msg ? null : cur));
     }, 3000);
+  }, []);
+
+  const refreshLanIps = useCallback(async () => {
+    try {
+      const ips = await api.getLanIps();
+      setLanIps(ips);
+    } catch {
+      // Non-fatal
+    }
   }, []);
 
   // Apply light/dark/system theme class on <html>
@@ -122,6 +137,7 @@ export default function App() {
         setStatus(st);
         setRecords(list);
         setIntercepts(pending);
+        void refreshLanIps();
       })
       .catch((e) => {
         if (mounted) showToast(`初始化失败: ${String(e)}`, "error");
@@ -214,7 +230,7 @@ export default function App() {
       mounted = false;
       unsubs.forEach((p) => p.then((fn) => fn()).catch(() => {}));
     };
-  }, [showToast]);
+  }, [refreshLanIps, showToast]);
 
   const handleToggleProxy = async () => {
     try {
@@ -260,19 +276,56 @@ export default function App() {
       const st = await api.getProxyStatus();
       setStatus(st);
     }
+    return saved;
   };
 
-  const handleUpdateMcp = async (enabled: boolean, port: number, allowSend: boolean) => {
-    const [savedCfg, st] = await api.setMcpSettings(enabled, port, allowSend);
+  const handleUpdateMcp = async (
+    enabled: boolean,
+    bindHost: string,
+    port: number,
+    authToken: string,
+    allowSend: boolean
+  ) => {
+    const [savedCfg, st] = await api.setMcpSettings(
+      enabled,
+      bindHost,
+      port,
+      authToken,
+      allowSend
+    );
     setConfig(savedCfg);
     setStatus(st);
     if (enabled) {
       showToast(
-        `MCP 服务已启动：http://127.0.0.1:${st.mcpPort}/mcp${allowSend ? "（允许 AI 发包）" : "（只读协作模式）"}`
+        st.mcpAuthRequired
+          ? `MCP 已监听 ${st.mcpBindHost}:${st.mcpPort}（局域网 Token 鉴权已启用${allowSend ? " · 允许 AI 发包" : " · 只读协作"}）`
+          : `MCP 服务已启动：http://${st.mcpBindHost}:${st.mcpPort}/mcp${allowSend ? "（允许 AI 发包）" : "（只读协作模式）"}`
       );
     } else {
       showToast("内置 MCP 服务已停止");
     }
+    return savedCfg;
+  };
+
+  const handleToggleMcpQuick = async () => {
+    if (!config) return;
+    try {
+      await handleUpdateMcp(
+        !status.mcpRunning,
+        config.mcpBindHost,
+        config.mcpPort,
+        config.mcpAuthToken,
+        config.mcpAllowSend
+      );
+    } catch (e) {
+      showToast(`MCP 切换失败: ${String(e)}`, "error");
+    }
+  };
+
+  const openMcpConfigModal = (pendingApply = false) => {
+    void refreshLanIps();
+    setMcpModalPendingApply(pendingApply);
+    setMcpModalOpen(true);
   };
 
   const handleCycleTheme = async () => {
@@ -474,10 +527,13 @@ export default function App() {
         onSelectPage={(page) => {
           setActivePage(page);
           if (page === "workbench") setWorkbenchUnread(false);
+          if (page === "settings") void refreshLanIps();
         }}
         proxyRunning={status.running}
         mcpRunning={status.mcpRunning}
+        mcpBindHost={status.mcpBindHost}
         mcpPort={status.mcpPort}
+        mcpAuthRequired={status.mcpAuthRequired}
         pendingIntercepts={intercepts.length}
         workbenchUnread={workbenchUnread}
         theme={config.theme}
@@ -492,6 +548,8 @@ export default function App() {
             records={records}
             intercepts={intercepts}
             onToggleProxy={handleToggleProxy}
+            onToggleMcp={handleToggleMcpQuick}
+            onOpenMcpConfig={() => openMcpConfigModal(false)}
             onLaunchChrome={handleLaunchChrome}
             onSetInterceptMode={handleSetInterceptMode}
             onClearRecords={handleClearRecords}
@@ -520,11 +578,31 @@ export default function App() {
           <SettingsView
             config={config}
             status={status}
+            lanIps={lanIps}
+            onRefreshLanIps={refreshLanIps}
+            onOpenMcpConfig={(pending) => openMcpConfigModal(Boolean(pending))}
             onSaveConfig={handleSaveConfig}
             onUpdateMcp={handleUpdateMcp}
             onToast={showToast}
           />
         )}
+
+        <McpConfigModal
+          open={mcpModalOpen}
+          bindHost={status.mcpBindHost}
+          port={status.mcpPort}
+          running={status.mcpRunning}
+          authRequired={status.mcpAuthRequired}
+          authToken={config.mcpAuthToken}
+          lanIps={lanIps}
+          configPendingApply={mcpModalPendingApply}
+          showGoToSettings={activePage !== "settings"}
+          onGoToSettings={() => {
+            void refreshLanIps();
+            setActivePage("settings");
+          }}
+          onClose={() => setMcpModalOpen(false)}
+        />
 
         {/* Minimal floating toast */}
         {toast && (

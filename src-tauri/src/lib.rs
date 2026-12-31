@@ -15,7 +15,10 @@ use tauri::{AppHandle, State};
 
 use crate::ca::CertificateAuthority;
 use crate::chrome::ChromeManager;
-use crate::config::{load_config, save_config};
+use crate::config::{
+    detect_lan_ips, generate_auth_token, is_loopback_host, load_config, parse_bind_ip,
+    save_config, validate_auth_token,
+};
 use crate::http_utils::test_upstream_proxy;
 use crate::mcp::McpServer;
 use crate::models::{
@@ -33,30 +36,68 @@ pub struct AppState {
     pub mcp: Arc<McpServer>,
 }
 
+fn normalize_and_validate_mcp_config(cfg: &mut AppConfig) -> Result<(), String> {
+    let bind_ip = parse_bind_ip(&cfg.mcp_bind_host)?;
+    cfg.mcp_bind_host = bind_ip.to_string();
+    cfg.mcp_auth_token = cfg.mcp_auth_token.trim().to_string();
+    if cfg.mcp_port < 1024 {
+        return Err("MCP 端口建议设置在 1024–65535 之间".to_string());
+    }
+    if !bind_ip.is_loopback() {
+        if cfg.mcp_auth_token.is_empty() {
+            cfg.mcp_auth_token = generate_auth_token();
+        } else {
+            validate_auth_token(&cfg.mcp_auth_token)?;
+        }
+    } else if !cfg.mcp_auth_token.is_empty() {
+        validate_auth_token(&cfg.mcp_auth_token)?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn get_config(state: State<'_, AppState>) -> AppConfig {
     state.proxy.config.read().unwrap().clone()
 }
 
 #[tauri::command]
+fn get_lan_ips() -> Vec<String> {
+    detect_lan_ips()
+}
+
+#[tauri::command]
+fn generate_mcp_token() -> String {
+    generate_auth_token()
+}
+
+#[tauri::command]
 async fn save_app_config(
     state: State<'_, AppState>,
-    config: AppConfig,
+    mut config: AppConfig,
 ) -> Result<AppConfig, String> {
-    {
+    normalize_and_validate_mcp_config(&mut config)?;
+    let prev = {
         let mut guard = state.proxy.config.write().unwrap();
+        let prev = guard.clone();
         *guard = config.clone();
-    }
-    save_config(&config).map_err(|e| e.to_string())?;
+        prev
+    };
     if config.mcp_enabled {
-        state
+        if let Err(e) = state
             .mcp
-            .start(config.mcp_port)
+            .start(&config.mcp_bind_host, config.mcp_port)
             .await
-            .map_err(|e| e.to_string())?;
+        {
+            *state.proxy.config.write().unwrap() = prev.clone();
+            if prev.mcp_enabled && !state.mcp.is_running() {
+                let _ = state.mcp.start(&prev.mcp_bind_host, prev.mcp_port).await;
+            }
+            return Err(e.to_string());
+        }
     } else {
         state.mcp.stop().await;
     }
+    save_config(&config).map_err(|e| e.to_string())?;
     Ok(config)
 }
 
@@ -91,6 +132,20 @@ fn update_intercept_rule(
 #[tauri::command]
 fn get_proxy_status(state: State<'_, AppState>) -> ProxyStatus {
     let cfg = state.proxy.config.read().unwrap();
+    let mcp_running = state.mcp.is_running();
+    let (mcp_bind_host, mcp_port, mcp_auth_required) = if mcp_running {
+        (
+            state.mcp.active_bind_host(),
+            state.mcp.active_port(),
+            state.mcp.active_auth_required(),
+        )
+    } else {
+        (
+            cfg.mcp_bind_host.clone(),
+            cfg.mcp_port,
+            !is_loopback_host(&cfg.mcp_bind_host),
+        )
+    };
     ProxyStatus {
         running: state.proxy.is_running(),
         listen_host: cfg.listen_host.clone(),
@@ -99,12 +154,10 @@ fn get_proxy_status(state: State<'_, AppState>) -> ProxyStatus {
         pending_intercepts: state.proxy.pending_intercepts.len(),
         total_records: state.proxy.record_count(),
         detected_chrome_path: ChromeManager::detect_chrome_path(&cfg.chrome_path),
-        mcp_running: state.mcp.is_running(),
-        mcp_port: if state.mcp.is_running() {
-            state.mcp.active_port()
-        } else {
-            cfg.mcp_port
-        },
+        mcp_running,
+        mcp_bind_host,
+        mcp_port,
+        mcp_auth_required,
         mcp_allow_send: cfg.mcp_allow_send,
     }
 }
@@ -113,24 +166,40 @@ fn get_proxy_status(state: State<'_, AppState>) -> ProxyStatus {
 async fn set_mcp_settings(
     state: State<'_, AppState>,
     enabled: bool,
+    bind_host: String,
     port: u16,
+    auth_token: String,
     allow_send: bool,
 ) -> Result<(AppConfig, ProxyStatus), String> {
-    let cfg = {
+    let prev = state.proxy.config.read().unwrap().clone();
+    let mut next = prev.clone();
+    next.mcp_enabled = enabled;
+    next.mcp_bind_host = bind_host;
+    next.mcp_port = port;
+    next.mcp_auth_token = auth_token;
+    next.mcp_allow_send = allow_send;
+    normalize_and_validate_mcp_config(&mut next)?;
+
+    {
         let mut guard = state.proxy.config.write().unwrap();
-        guard.mcp_enabled = enabled;
-        guard.mcp_port = port;
-        guard.mcp_allow_send = allow_send;
-        guard.clone()
-    };
-    save_config(&cfg).map_err(|e| e.to_string())?;
+        *guard = next.clone();
+    }
+
     if enabled {
-        state.mcp.start(port).await.map_err(|e| e.to_string())?;
+        if let Err(e) = state.mcp.start(&next.mcp_bind_host, next.mcp_port).await {
+            *state.proxy.config.write().unwrap() = prev.clone();
+            if prev.mcp_enabled && !state.mcp.is_running() {
+                let _ = state.mcp.start(&prev.mcp_bind_host, prev.mcp_port).await;
+            }
+            return Err(e.to_string());
+        }
     } else {
         state.mcp.stop().await;
     }
+
+    save_config(&next).map_err(|e| e.to_string())?;
     let st = get_proxy_status(state);
-    Ok((cfg, st))
+    Ok((next, st))
 }
 
 #[tauri::command]
@@ -300,8 +369,13 @@ pub fn run() {
     // Install rustls ring crypto provider globally once
     let _ = rustls::crypto::ring::default_provider().install_default();
 
-    let cfg = load_config();
+    let mut cfg = load_config();
+    if cfg.mcp_enabled && !is_loopback_host(&cfg.mcp_bind_host) && cfg.mcp_auth_token.trim().is_empty() {
+        cfg.mcp_auth_token = generate_auth_token();
+        let _ = save_config(&cfg);
+    }
     let auto_mcp = cfg.mcp_enabled;
+    let auto_mcp_bind_host = cfg.mcp_bind_host.clone();
     let auto_mcp_port = cfg.mcp_port;
     let ca = Arc::new(CertificateAuthority::load_or_create().expect("init Relay Root CA"));
     let proxy = Arc::new(ProxyRuntime::new(cfg, ca));
@@ -324,7 +398,7 @@ pub fn run() {
             proxy.set_app_handle(app.handle().clone());
             if auto_mcp {
                 tauri::async_runtime::spawn(async move {
-                    let _ = mcp_for_setup.start(auto_mcp_port).await;
+                    let _ = mcp_for_setup.start(&auto_mcp_bind_host, auto_mcp_port).await;
                 });
             }
             Ok(())
@@ -336,6 +410,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_config,
+            get_lan_ips,
+            generate_mcp_token,
             save_app_config,
             update_capture_filter,
             update_intercept_rule,
@@ -554,7 +630,7 @@ mod tests {
         let ca = Arc::new(CertificateAuthority::load_or_create().unwrap());
         let runtime = Arc::new(ProxyRuntime::new(cfg, ca));
         let mcp = Arc::new(McpServer::new(Arc::clone(&runtime)));
-        mcp.start(mcp_port).await.unwrap();
+        mcp.start("127.0.0.1", mcp_port).await.unwrap();
 
         let post_mcp = |body: serde_json::Value| async move {
             let body_str = serde_json::to_string(&body).unwrap();
@@ -688,6 +764,171 @@ mod tests {
         .await;
         let p_text = purpose_search["result"]["content"][0]["text"].as_str().unwrap();
         assert!(p_text.contains("\"matchedIn\": \"purpose\""));
+
+        mcp.stop().await;
+    }
+
+    #[allow(deprecated)]
+    #[tokio::test]
+    async fn test_mcp_lan_token_authentication_and_sse_forwarding() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+
+        let probe = TcpListener::bind("0.0.0.0:0").await.unwrap();
+        let mcp_port = probe.local_addr().unwrap().port();
+        drop(probe);
+
+        let token = generate_auth_token();
+        let mut cfg = AppConfig::default();
+        cfg.mcp_bind_host = "0.0.0.0".to_string();
+        cfg.mcp_port = mcp_port;
+        cfg.mcp_auth_token = token.clone();
+
+        let ca = Arc::new(CertificateAuthority::load_or_create().unwrap());
+        let runtime = Arc::new(ProxyRuntime::new(cfg, ca));
+        let mcp = Arc::new(McpServer::new(Arc::clone(&runtime)));
+        let (bound_host, bound_port, auth_required) = mcp.start("0.0.0.0", mcp_port).await.unwrap();
+        assert_eq!(bound_host, "0.0.0.0");
+        assert_eq!(bound_port, mcp_port);
+        assert!(auth_required);
+
+        let ping_body = serde_json::to_string(&serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "ping"
+        }))
+        .unwrap();
+
+        // 1. POST /mcp without token -> 401
+        let raw_no_auth = format!(
+            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{mcp_port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{ping_body}",
+            ping_body.len()
+        );
+        let parsed = parse_raw_http_request(&raw_no_auth).unwrap();
+        let resp = execute_http_wire_request(
+            &parsed,
+            "127.0.0.1",
+            mcp_port,
+            false,
+            true,
+            None,
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp.status, 401);
+
+        // 2. POST /mcp with wrong token -> 401
+        let raw_bad_auth = format!(
+            "POST /mcp?token=wrongtoken123 HTTP/1.1\r\nHost: 127.0.0.1:{mcp_port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{ping_body}",
+            ping_body.len()
+        );
+        let parsed = parse_raw_http_request(&raw_bad_auth).unwrap();
+        let resp = execute_http_wire_request(
+            &parsed,
+            "127.0.0.1",
+            mcp_port,
+            false,
+            true,
+            None,
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp.status, 401);
+
+        // 3. POST /mcp with ?token=... -> 200
+        let raw_query_auth = format!(
+            "POST /mcp?token={token} HTTP/1.1\r\nHost: 127.0.0.1:{mcp_port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{ping_body}",
+            ping_body.len()
+        );
+        let parsed = parse_raw_http_request(&raw_query_auth).unwrap();
+        let resp = execute_http_wire_request(
+            &parsed,
+            "127.0.0.1",
+            mcp_port,
+            false,
+            true,
+            None,
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp.status, 200);
+
+        // 4. POST /mcp with Authorization: Bearer <token> -> 200
+        let raw_bearer_auth = format!(
+            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{mcp_port}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{ping_body}",
+            ping_body.len()
+        );
+        let parsed = parse_raw_http_request(&raw_bearer_auth).unwrap();
+        let resp = execute_http_wire_request(
+            &parsed,
+            "127.0.0.1",
+            mcp_port,
+            false,
+            true,
+            None,
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp.status, 200);
+
+        // 5. GET /health without token returns minimal info without leaking bind/allowSend details
+        let raw_health_unauth = format!(
+            "GET /health HTTP/1.1\r\nHost: 127.0.0.1:{mcp_port}\r\nConnection: close\r\n\r\n"
+        );
+        let parsed = parse_raw_http_request(&raw_health_unauth).unwrap();
+        let resp = execute_http_wire_request(
+            &parsed,
+            "127.0.0.1",
+            mcp_port,
+            false,
+            true,
+            None,
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp.status, 200);
+        let health_json: serde_json::Value = serde_json::from_str(&resp.display_body()).unwrap();
+        assert_eq!(health_json["authRequired"], true);
+        assert!(health_json.get("mcpAllowSend").is_none());
+
+        // 6. GET /sse without token -> 401; with ?token= -> endpoint event includes &token=
+        let raw_sse_unauth = format!(
+            "GET /sse HTTP/1.1\r\nHost: 127.0.0.1:{mcp_port}\r\nConnection: close\r\n\r\n"
+        );
+        let parsed = parse_raw_http_request(&raw_sse_unauth).unwrap();
+        let resp = execute_http_wire_request(
+            &parsed,
+            "127.0.0.1",
+            mcp_port,
+            false,
+            true,
+            None,
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp.status, 401);
+
+        let mut sse_sock = tokio::net::TcpStream::connect(("127.0.0.1", mcp_port))
+            .await
+            .unwrap();
+        let sse_req = format!(
+            "GET /sse?token={token} HTTP/1.1\r\nHost: 127.0.0.1:{mcp_port}\r\n\r\n"
+        );
+        sse_sock.write_all(sse_req.as_bytes()).await.unwrap();
+        let mut sse_buf = vec![0u8; 2048];
+        let n = tokio::time::timeout(Duration::from_secs(3), sse_sock.read(&mut sse_buf))
+            .await
+            .unwrap()
+            .unwrap();
+        let sse_chunk = String::from_utf8_lossy(&sse_buf[..n]);
+        assert!(sse_chunk.contains("200 OK"));
+        assert!(sse_chunk.contains("event: endpoint"));
+        assert!(sse_chunk.contains(&format!("&token={token}")));
 
         mcp.stop().await;
     }

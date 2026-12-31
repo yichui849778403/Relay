@@ -1,6 +1,7 @@
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -12,12 +13,13 @@ use dashmap::DashMap;
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Body, Frame, Incoming};
 use hyper::service::service_fn;
-use hyper::{Method, Request, Response, StatusCode};
+use hyper::{HeaderMap, Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, watch, Mutex};
 
+use crate::config::{is_loopback_host, parse_bind_ip, DEFAULT_MCP_BIND_HOST};
 use crate::http_utils::{parse_raw_http_request, send_workbench_http, UpstreamProxy};
 use crate::models::{HttpRecordSummary, StoredHttpRecord, WorkbenchPushPayload};
 use crate::proxy::ProxyRuntime;
@@ -49,9 +51,16 @@ impl Body for McpBody {
 pub struct McpServer {
     proxy: Arc<ProxyRuntime>,
     running: AtomicBool,
-    active_port: std::sync::atomic::AtomicU16,
+    active_bind: RwLock<(String, u16, bool)>,
     shutdown_tx: Mutex<Option<watch::Sender<bool>>>,
     sse_sessions: Arc<DashMap<String, mpsc::UnboundedSender<Bytes>>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum AuthSource {
+    NotRequired,
+    Query(String),
+    BearerHeader,
 }
 
 impl McpServer {
@@ -59,7 +68,7 @@ impl McpServer {
         Self {
             proxy,
             running: AtomicBool::new(false),
-            active_port: std::sync::atomic::AtomicU16::new(18083),
+            active_bind: RwLock::new((DEFAULT_MCP_BIND_HOST.to_string(), 18083, false)),
             shutdown_tx: Mutex::new(None),
             sse_sessions: Arc::new(DashMap::new()),
         }
@@ -69,31 +78,54 @@ impl McpServer {
         self.running.load(Ordering::SeqCst)
     }
 
-    pub fn active_port(&self) -> u16 {
-        self.active_port.load(Ordering::SeqCst)
+    pub fn active_bind_host(&self) -> String {
+        self.active_bind.read().unwrap().0.clone()
     }
 
-    pub async fn start(self: &Arc<Self>, port: u16) -> Result<()> {
+    pub fn active_port(&self) -> u16 {
+        self.active_bind.read().unwrap().1
+    }
+
+    pub fn active_auth_required(&self) -> bool {
+        self.active_bind.read().unwrap().2
+    }
+
+    /// Start MCP server on configured `bind_host:port` (Streamable HTTP + Legacy SSE).
+    /// Non-loopback bind hosts automatically enforce Token authentication (`?token=` or `Authorization: Bearer`).
+    pub async fn start(
+        self: &Arc<Self>,
+        bind_host: &str,
+        port: u16,
+    ) -> Result<(String, u16, bool)> {
+        let bind_ip = parse_bind_ip(bind_host).map_err(|e| anyhow!(e))?;
+        let normalized_host = bind_ip.to_string();
+        let auth_required = !bind_ip.is_loopback();
+
         if self.is_running() {
-            if self.active_port() == port {
-                return Ok(());
+            let current = self.active_bind.read().unwrap().clone();
+            if current.0 == normalized_host && current.1 == port && current.2 == auth_required {
+                return Ok(current);
             }
             self.stop().await;
             tokio::time::sleep(Duration::from_millis(60)).await;
         }
 
-        // Security boundary: bind strictly to 127.0.0.1 only!
-        let addr = format!("127.0.0.1:{}", port);
-        let listener = TcpListener::bind(&addr)
-            .await
-            .map_err(|e| anyhow!("无法启动 MCP 服务监听 {} ({})", addr, e))?;
+        let addr = SocketAddr::new(bind_ip, port);
+        let listener = TcpListener::bind(addr).await.map_err(|e| {
+            anyhow!(
+                "无法启动 MCP 服务监听 {}:{}（端口可能被占用或该地址不可用）: {}",
+                normalized_host,
+                port,
+                e
+            )
+        })?;
 
         let (tx, mut rx) = watch::channel(false);
         {
             let mut guard = self.shutdown_tx.lock().await;
             *guard = Some(tx);
         }
-        self.active_port.store(port, Ordering::SeqCst);
+        *self.active_bind.write().unwrap() = (normalized_host.clone(), port, auth_required);
         self.running.store(true, Ordering::SeqCst);
 
         let server = Arc::clone(self);
@@ -132,7 +164,7 @@ impl McpServer {
             server.running.store(false, Ordering::SeqCst);
         });
 
-        Ok(())
+        Ok((normalized_host, port, auth_required))
     }
 
     pub async fn stop(&self) {
@@ -150,9 +182,71 @@ fn with_cors(builder: hyper::http::response::Builder) -> hyper::http::response::
         .header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
         .header(
             "Access-Control-Allow-Headers",
-            "Content-Type, Accept, Mcp-Session-Id, Last-Event-ID",
+            "Content-Type, Accept, Authorization, Mcp-Session-Id, Last-Event-ID",
         )
         .header("Access-Control-Expose-Headers", "Mcp-Session-Id")
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
+    let raw = headers.get("authorization")?.to_str().ok()?.trim();
+    if raw.len() > 7 && raw[..7].eq_ignore_ascii_case("bearer ") {
+        let tok = raw[7..].trim();
+        if !tok.is_empty() {
+            return Some(tok);
+        }
+    }
+    None
+}
+
+fn verify_request_auth(
+    server: &McpServer,
+    headers: &HeaderMap,
+    query_token: Option<&str>,
+) -> std::result::Result<AuthSource, Response<McpBody>> {
+    if !server.active_auth_required() {
+        return Ok(AuthSource::NotRequired);
+    }
+
+    let expected = server
+        .proxy
+        .config
+        .read()
+        .unwrap()
+        .mcp_auth_token
+        .trim()
+        .to_string();
+
+    if !expected.is_empty() {
+        if let Some(qtok) = query_token.map(str::trim).filter(|s| !s.is_empty()) {
+            if constant_time_eq(qtok.as_bytes(), expected.as_bytes()) {
+                return Ok(AuthSource::Query(qtok.to_string()));
+            }
+        }
+        if let Some(htok) = extract_bearer_token(headers) {
+            if constant_time_eq(htok.as_bytes(), expected.as_bytes()) {
+                return Ok(AuthSource::BearerHeader);
+            }
+        }
+    }
+
+    Err(json_response(
+        StatusCode::UNAUTHORIZED,
+        &json!({
+            "error": "未授权：局域网监听模式下请在 URL 附加 ?token=<token> 或在请求头携带 Authorization: Bearer <token>"
+        }),
+        None,
+    ))
 }
 
 fn json_response(status: StatusCode, body: &Value, session_id: Option<&str>) -> Response<McpBody> {
@@ -197,20 +291,53 @@ async fn handle_mcp_http(
         return Ok(empty_response(StatusCode::NO_CONTENT));
     }
 
-    // Health check
+    let query_token = parse_query_param(query.as_deref(), "token");
+
+    // Health check (minimal response when LAN auth is required and caller is unauthenticated)
     if method == Method::GET && path == "/health" {
+        let auth_required = server.active_auth_required();
+        let authorized =
+            verify_request_auth(&server, req.headers(), query_token.as_deref()).is_ok();
+        if auth_required && !authorized {
+            return Ok(json_response(
+                StatusCode::OK,
+                &json!({
+                    "ok": true,
+                    "server": "relay-mcp",
+                    "authRequired": true
+                }),
+                None,
+            ));
+        }
+        let allow_send = server.proxy.config.read().unwrap().mcp_allow_send;
         return Ok(json_response(
             StatusCode::OK,
-            &json!({ "ok": true, "server": "relay-mcp", "version": env!("CARGO_PKG_VERSION") }),
+            &json!({
+                "ok": true,
+                "server": "relay-mcp",
+                "version": env!("CARGO_PKG_VERSION"),
+                "mcpBindHost": server.active_bind_host(),
+                "mcpPort": server.active_port(),
+                "authRequired": auth_required,
+                "mcpAllowSend": allow_send
+            }),
             None,
         ));
     }
 
     // Legacy SSE endpoint: GET /sse
     if method == Method::GET && path == "/sse" {
+        let auth_src = match verify_request_auth(&server, req.headers(), query_token.as_deref()) {
+            Ok(src) => src,
+            Err(resp) => return Ok(resp),
+        };
         let session_id = uuid::Uuid::new_v4().simple().to_string();
         let (tx, rx) = mpsc::unbounded_channel::<Bytes>();
-        let endpoint_evt = format!("event: endpoint\ndata: /messages?sessionId={}\n\n", session_id);
+        let endpoint_uri = match auth_src {
+            AuthSource::Query(tok) => format!("/messages?sessionId={}&token={}", session_id, tok),
+            _ => format!("/messages?sessionId={}", session_id),
+        };
+        let endpoint_evt = format!("event: endpoint\ndata: {}\n\n", endpoint_uri);
         let _ = tx.send(Bytes::from(endpoint_evt));
         server.sse_sessions.insert(session_id.clone(), tx.clone());
 
@@ -241,6 +368,9 @@ async fn handle_mcp_http(
 
     // Streamable HTTP notification stream: GET /mcp
     if method == Method::GET && path == "/mcp" {
+        if let Err(resp) = verify_request_auth(&server, req.headers(), query_token.as_deref()) {
+            return Ok(resp);
+        }
         let (tx, rx) = mpsc::unbounded_channel::<Bytes>();
         let _ = tx.send(Bytes::from_static(b": connected\n\n"));
         tokio::spawn(async move {
@@ -265,11 +395,17 @@ async fn handle_mcp_http(
 
     // Streamable HTTP session close: DELETE /mcp
     if method == Method::DELETE && path == "/mcp" {
+        if let Err(resp) = verify_request_auth(&server, req.headers(), query_token.as_deref()) {
+            return Ok(resp);
+        }
         return Ok(empty_response(StatusCode::OK));
     }
 
     // Legacy SSE message post: POST /messages?sessionId=...
     if method == Method::POST && path == "/messages" {
+        if let Err(resp) = verify_request_auth(&server, req.headers(), query_token.as_deref()) {
+            return Ok(resp);
+        }
         let session_id = parse_query_param(query.as_deref(), "sessionId");
         let body_bytes = match req.into_body().collect().await {
             Ok(c) => c.to_bytes(),
@@ -308,6 +444,9 @@ async fn handle_mcp_http(
 
     // Streamable HTTP primary endpoint: POST /mcp
     if method == Method::POST && (path == "/mcp" || path == "/") {
+        if let Err(resp) = verify_request_auth(&server, req.headers(), query_token.as_deref()) {
+            return Ok(resp);
+        }
         let incoming_sid = req
             .headers()
             .get("mcp-session-id")
@@ -689,6 +828,9 @@ async fn execute_tool(
                 "pendingIntercepts": proxy.pending_intercepts.len(),
                 "totalRecords": proxy.record_count(),
                 "upstreamProxy": if cfg.upstream_enabled { cfg.upstream_proxy } else { String::new() },
+                "mcpBindHost": cfg.mcp_bind_host,
+                "mcpPort": cfg.mcp_port,
+                "mcpAuthRequired": !is_loopback_host(&cfg.mcp_bind_host),
                 "mcpAllowSend": cfg.mcp_allow_send,
                 "topHosts": stats
             });
