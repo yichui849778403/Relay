@@ -1,6 +1,6 @@
 [package]
 name = "relay"
-version = "0.1.2"
+version = "0.1.3"
 description = "Relay - Minimalist High-Performance HTTP/HTTPS Proxy, Repeater & Fuzzer"
 authors = ["Relay"]
 edition = "2021"
